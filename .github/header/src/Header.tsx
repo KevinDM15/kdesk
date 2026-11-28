@@ -1,106 +1,62 @@
-// The README header: the kdesk installer runs in a terminal, then the window unfolds into the Herdr setup it
-// restores (top bar, spaces, tabs, nvim with changed lines, the Files panel). Everything shown is made up.
-import { AbsoluteFill, continueRender, delayRender, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+// The README header: this setup's Herdr window over its wallpaper. In one terminal tab the kdesk installer runs;
+// then nvim opens in a tab of its own and shows the changed lines, the Files panel opens with its folder dots, and
+// the GitHub account is switched from the tab bar. Everything shown is made up.
+import { AbsoluteFill, continueRender, delayRender, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { loadFont } from "@remotion/fonts";
-import { C, FONT, UNFOLD } from "./theme";
+import { C, FONT, GAP, SIDE, T } from "./theme";
+import { Box, Icon, clamp } from "./ui";
+import { TopBar, LeftColumn, TabBar } from "./Chrome";
 import { Installer } from "./Installer";
 import { Editor } from "./Editor";
-import { FilesPanel } from "./FilesPanel";
+import { FilesPanel, FILES_WIDTH } from "./FilesPanel";
 import { AccountPopup, activeAccount } from "./AccountPopup";
 
-export const DURATION = 330;            // 11 s at 30 fps, then the GIF loops
+export const DURATION = T.end;
 
-const waitFont = delayRender("font");
-loadFont({ family: FONT, url: staticFile("CaskaydiaMono.ttf") }).then(() => continueRender(waitFont));
+const waitFont = delayRender("fonts");
+Promise.all([
+  loadFont({ family: FONT, url: staticFile("CaskaydiaMono.ttf"), weight: "400" }),
+  loadFont({ family: FONT, url: staticFile("CaskaydiaMono-Bold.ttf"), weight: "700" }),
+]).then(() => continueRender(waitFont));
 
-// 0 -> 1 as the chrome slides in, starting at `from`.
-const useIn = (from: number) => {
-  const frame = useCurrentFrame(), { fps } = useVideoConfig();
-  return spring({ frame: frame - from, fps, config: { damping: 18, stiffness: 120 } });
-};
-
-const TopBar = () => {
-  const frame = useCurrentFrame(), k = useIn(UNFOLD);
-  const ram = 404 + Math.round(6 * Math.sin(frame / 11)), cpu = 6 + Math.round(3 * Math.abs(Math.sin(frame / 17)));
+// The focused pane: its header row (program, title, folder) and what runs in it.
+const Pane = () => {
+  const frame = useCurrentFrame();
+  const nvim = frame >= T.nvim;
+  const show = interpolate(frame, [T.nvim, T.nvim + 8], [0, 1], clamp);
   return (
-    <div style={{ height: 30, display: "flex", alignItems: "center", gap: 18, padding: "0 14px", background: C.canvas,
-      borderBottom: `1px solid ${C.border}`, transform: `translateY(${(1 - k) * -30}px)`, opacity: k, fontSize: 12, color: C.muted }}>
-      <div style={{ width: 11, height: 11, background: C.accent, borderRadius: 2 }} />
-      <span style={{ color: C.border }}>│</span>
-      <span>~/code/kdesk</span>
-      <div style={{ flex: 1 }} />
-      <span>RAM <b style={{ color: C.fg, fontWeight: 400 }}>{ram} MB</b></span>
-      <span>CPU <b style={{ color: C.fg, fontWeight: 400 }}>{cpu}%</b></span>
-      <div style={{ flex: 1 }} />
-      <span>5h</span>
-      <div style={{ width: 90, height: 5, background: C.border }}><div style={{ width: "22%", height: "100%", background: C.gold }} /></div>
-      <span>22%</span>
-    </div>
-  );
-};
-
-const Sidebar = () => {
-  const k = useIn(UNFOLD + 4);
-  const space = (name: string, on: boolean) => (
-    <div style={{ padding: "6px 12px", color: on ? C.fg : C.muted, background: on ? C.raised : "transparent",
-      borderLeft: `2px solid ${on ? C.accent : "transparent"}` }}>{name}</div>
-  );
-  return (
-    <div style={{ width: 170, background: C.canvas, borderRight: `1px solid ${C.border}`, fontSize: 13,
-      transform: `translateX(${(1 - k) * -170}px)`, opacity: k, paddingTop: 10 }}>
-      <div style={{ padding: "0 12px 6px", fontSize: 11, color: C.dim }}>Spaces</div>
-      {space("kdesk", true)}{space("api", false)}{space("blog", false)}
-      <div style={{ padding: "18px 12px 6px", fontSize: 11, color: C.dim }}>Agents</div>
-      <div style={{ padding: "6px 12px", color: C.muted, display: "flex", gap: 8, alignItems: "center" }}>
-        <div style={{ width: 7, height: 7, borderRadius: 4, background: C.accent }} />claude
+    <Box on style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", background: C.pane }}>
+      <div style={{ height: 36, flex: "none", display: "flex", alignItems: "center", gap: 10, padding: "0 14px",
+        borderBottom: `1px solid ${C.border}`, fontSize: 13 }}>
+        <Icon name={nvim ? "nvim" : "shell"} size={15} color={nvim ? "#57A143" : C.muted} />
+        <b>{nvim ? "nvim" : "kdesk install"}</b><span style={{ color: C.dim }}>~/code/kdesk</span>
+        <div style={{ flex: 1 }} />
+        {!nvim && frame >= T.steps && frame < T.nvim - 8 && <Icon name="spinner" size={14} color={C.cyan} />}
       </div>
-    </div>
-  );
-};
-
-const Tabs = () => {
-  const k = useIn(UNFOLD + 8), frame = useCurrentFrame();
-  const tab = (name: string, on: boolean) => (
-    <div style={{ padding: "0 18px", height: "100%", display: "flex", alignItems: "center", borderRight: `1px solid ${C.border}`,
-      background: on ? C.fg + "1a" : "transparent", color: on ? C.fg : C.muted }}>{name}</div>
-  );
-  const panel = (name: string, on: boolean) => (
-    <div style={{ padding: "0 14px", height: "100%", display: "flex", alignItems: "center", borderLeft: `1px solid ${C.border}`,
-      background: on ? C.fg + "2e" : "transparent", color: on ? C.fg : C.muted }}>{name}</div>
-  );
-  return (
-    <div style={{ height: 36, display: "flex", alignItems: "center", background: C.canvas, borderBottom: `1px solid ${C.border}`,
-      fontSize: 12.5, opacity: k }}>
-      {tab("nvim", true)}{tab("zsh", false)}
-      <div style={{ width: 36, textAlign: "center", color: C.dim }}>+</div>
-      <div style={{ flex: 1 }} />
-      {panel(`◯ ${activeAccount(frame)}`, false)}{panel("Files", true)}{panel("Changes", false)}
-    </div>
+      <div style={{ flex: 1, position: "relative" }}>
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - show }}><Installer /></div>
+        <div style={{ position: "absolute", inset: 0, opacity: show }}><Editor /></div>
+      </div>
+    </Box>
   );
 };
 
 export const Header = () => {
   const frame = useCurrentFrame();
-  const k = useIn(UNFOLD);
-  // One after the other, never both: the installer fades out as the chrome arrives, then nvim fades in.
-  const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
-  const out = interpolate(frame, [UNFOLD - 6, UNFOLD + 4], [1, 0], clamp);
-  const into = interpolate(frame, [UNFOLD + 10, UNFOLD + 22], [0, 1], clamp);
-  const fadeLoop = interpolate(frame, [DURATION - 12, DURATION], [1, 0], { extrapolateLeft: "clamp" });
+  const files = interpolate(frame, [T.files, T.files + 12], [0, 1], clamp);
+  const loop = interpolate(frame, [T.end - 10, T.end], [1, 0], clamp);
   return (
-    <AbsoluteFill style={{ background: C.canvas, fontFamily: FONT, color: C.fg, opacity: fadeLoop }}>
-      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{ height: 30 * k, overflow: "hidden" }}><TopBar /></div>
-        <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-          <div style={{ width: 170 * k, overflow: "hidden", flexShrink: 0 }}><Sidebar /></div>
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-            <div style={{ height: 36 * k, overflow: "hidden" }}><Tabs /></div>
-            <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
-              <div style={{ flex: 1, position: "relative", background: C.bg, minWidth: 0 }}>
-                <div style={{ position: "absolute", inset: 0, opacity: out }}><Installer /></div>
-                <div style={{ position: "absolute", inset: 0, opacity: into }}><Editor /></div>
-              </div>
-              <div style={{ width: 290 * k, overflow: "hidden", flexShrink: 0 }}><FilesPanel /></div>
+    <AbsoluteFill style={{ fontFamily: FONT, color: C.fg, background: C.chrome }}>
+      <Img src={staticFile("wallpaper.webp")} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover" }} />
+      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", opacity: loop }}>
+        <div style={{ background: C.chrome }}><TopBar /></div>
+        <div style={{ flex: 1, display: "flex", gap: GAP, padding: `${GAP - 2}px ${GAP + 2}px ${GAP + 2}px`, minHeight: 0 }}>
+          <div style={{ width: SIDE, flex: "none" }}><LeftColumn /></div>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: GAP, minWidth: 0 }}>
+            <TabBar account={activeAccount(frame)} />
+            <div style={{ flex: 1, display: "flex", gap: GAP * files, minHeight: 0 }}>
+              <Pane />
+              <div style={{ width: FILES_WIDTH * files, flex: "none", overflow: "hidden" }}><FilesPanel /></div>
             </div>
           </div>
         </div>

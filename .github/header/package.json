@@ -3,7 +3,7 @@
   "private": true,
   "description": "The animated header of the kdesk README, made with Remotion.",
   "scripts": {
-    "font": "sh scripts/font.sh",
+    "assets": "sh scripts/assets.sh",
     "studio": "remotion studio src/index.ts",
     "render": "sh scripts/render.sh"
   },
