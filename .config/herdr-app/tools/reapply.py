@@ -352,6 +352,21 @@ patch("omarchy-tabs/main.js", 'from "./ghbutton.js"', [
      '      .children([ghButton(this, t, stop, idle, hov)].filter(Boolean))\n      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/omarchy-tabs/icons/files.svg")))'),
 ], "tabs: GitHub account + switch")
 
+# 20) Top bar: the left part takes exactly the width of its content (fitleft.js, a new file), so the fx and sysmon
+#     chips sit right after the space name; its own fit() no longer resizes bar-left / ai-usage (that undid this).
+patch("omarchy-bar/main.js", 'from "./fitleft.js"', [
+    ('import { View, div, svg } from "gpui-kit";', 'import { View, div, svg } from "gpui-kit";\nimport { fitLeft } from "./fitleft.js";'),
+    ("""      ? [["bar-left", { weight: 1 }], ["ai-usage", { weight: 2 }], ["bar-right", { px: buttons ? 90 : 0 }]]
+      : [["bar-left", { weight: 3 }], ["ai-usage", { weight: 2.5 }], ["bar-right", { px: buttons ? 90 : 0 }]];""",
+     """      ? [["bar-right", { px: buttons ? 90 : 0 }]]
+      : [["bar-right", { px: buttons ? 90 : 0 }]];"""),
+    ('    return row.pl(w?.platform === "macos" && !w.fullscreen ? 76 : 4)\n      .on_size_change((_size, cx) => {',
+     '    return row.on_size_change((_size, cx) => {'),
+    ('      })\n      .child(own(div().id("menu")',
+     '      })\n      .child(h_flex().id("bar-left-content").h_full().flex_none().items_center().pl(w?.platform === "macos" && !w.fullscreen ? 76 : 4)\n        .on_size_change((size) => fitLeft(size.width))\n      .child(own(div().id("menu")'),
+    ("child(`@${space.machine}`))));", "child(`@${space.machine}`)))));"),
+], "bar: left part as wide as its content (status chips next to it)")
+
 width = max(len(l) for l, _ in results)
 for label, status in results:
     print(f"{label.ljust(width)}  {status}")

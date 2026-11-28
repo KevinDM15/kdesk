@@ -1,4 +1,5 @@
 import { View, div, svg } from "gpui-kit";
+import { fitLeft } from "./fitleft.js";
 import { h_flex } from "gpui-base";
 import { spaces, theme, run, window, props, layout, shared, setShared, focused, home, nextCommand, settings, watchFolder } from "herdr";
 import { matchWallpaper, nextWallpaper, desktopDirectory, setZoomBorder, ZOOM_BORDER } from "./wallpaper.js";
@@ -83,8 +84,8 @@ export default class OmarchyBar extends View {
     this.narrow = narrow;
     this.buttons = buttons;
     const sizes = narrow
-      ? [["bar-left", { weight: 1 }], ["ai-usage", { weight: 2 }], ["bar-right", { px: buttons ? 90 : 0 }]]
-      : [["bar-left", { weight: 3 }], ["ai-usage", { weight: 2.5 }], ["bar-right", { px: buttons ? 90 : 0 }]];
+      ? [["bar-right", { px: buttons ? 90 : 0 }]]
+      : [["bar-right", { px: buttons ? 90 : 0 }]];
     for (const [id, size] of sizes) {
       const current = find(layout(), id)?.size;
       if (current && (current.px !== size.px || current.weight !== size.weight)) run("layout.resize", { id, ...size });
@@ -113,14 +114,15 @@ export default class OmarchyBar extends View {
     // Toggling the system title bar adds or removes the bar's window buttons.
     const buttons = Boolean(w?.buttons);
     if (this.narrow !== undefined && buttons !== this.buttons) this.fit(this.narrow, buttons);
-    return row.pl(w?.platform === "macos" && !w.fullscreen ? 76 : 4)
-      .on_size_change((_size, cx) => {
+    return row.on_size_change((_size, cx) => {
         const narrow = globalThis.window.viewport_size().width < 1024;
         if (narrow !== this.narrow) {
           this.fit(narrow, buttons);
           cx.notify();
         }
       })
+      .child(h_flex().id("bar-left-content").h_full().flex_none().items_center().pl(w?.platform === "macos" && !w.fullscreen ? 76 : 4)
+        .on_size_change((size) => fitLeft(size.width))
       .child(own(div().id("menu").flex_none().size(24).mr(6).flex().items_center().justify_center().cursor_pointer()
         .hover((s) => s.bg(t.hover)).on_click(() => run("mod.open", { name: "omarchy-palette" }))
         .text_color(t.accent).child(svg("mods/omarchy-bar/omarchy.svg").size(14))))
@@ -138,7 +140,7 @@ export default class OmarchyBar extends View {
         // The focused terminal may have moved away from the folder its space was named after.
         .when(Boolean(here) && here !== space.name, (e) => e.child(div().flex_none().ml(8).text_color(t.muted).child(here)))
         .when(Boolean(space.branch), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(space.branch)))
-        .when(Boolean(space.machine), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(`@${space.machine}`))));
+        .when(Boolean(space.machine), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(`@${space.machine}`)))));
   }
 
   right(row, t) {

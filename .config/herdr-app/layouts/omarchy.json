@@ -36,7 +36,7 @@
             }
           },
           "size": {
-            "weight": 1
+            "px": 240
           },
           "window_drag": true
         },
@@ -47,7 +47,7 @@
             "mod": "omarchy-fx"
           },
           "size": {
-            "px": 160
+            "px": 158
           }
         },
         {
@@ -57,7 +57,7 @@
             "mod": "omarchy-sysmon"
           },
           "size": {
-            "px": 154
+            "px": 156
           }
         },
         {
@@ -67,7 +67,7 @@
             "mod": "omarchy-kdesk"
           },
           "size": {
-            "px": 190
+            "weight": 1
           }
         },
         {
