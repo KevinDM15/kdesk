@@ -65,7 +65,8 @@
     "cmd-shift-c": "mod.open:omarchy-launch-claude",
     "cmd-shift-e": "mod.open:omarchy-launch-nvim",
     "cmd-alt-w": "overlay.close",
-    "cmd-alt-b": "mod.open:omarchy-launch-browser"
+    "cmd-alt-b": "mod.open:omarchy-launch-browser",
+    "cmd-alt-r": { "command": "tab.new", "args": { "name": "HTTP", "mod": "omarchy-http" } }
   },
   "terminal": {
     "cmd-f": "terminal.search",

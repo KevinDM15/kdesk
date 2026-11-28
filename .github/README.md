@@ -4,9 +4,9 @@
 
 [![ci](https://github.com/KevinDM15/kdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/KevinDM15/kdesk/actions/workflows/ci.yml)
 
-Back up your [Herdr](https://herdr.dev) app and Neovim setup in git, and rebuild it
-on a new machine with a step-by-step installer. This repository ships one working
-setup (mods, layouts, Neovim config) that you can use as it is or change.
+A [Herdr](https://herdr.dev) app and Neovim setup (mods, layouts, Neovim config) with
+a step-by-step installer that sets it all up on a new machine, and `kdesk`, which keeps
+your changes to it saved in git on your machine.
 
 The repository's work tree is `$HOME`: nothing is moved, copied or linked. The git
 data lives in `~/.kdesk.git`, the tooling in `~/.kdesk`. `kdesk save` commits only
@@ -15,42 +15,26 @@ hooks check manual commits and pushes. The hooks are a safety net, not a lock:
 `--no-verify` skips them.
 
 Your panel notes never go into the repository: `kdesk save` keeps a copy on your
-computer only (see [Notes](#notes)). Your configuration does, so read `kdesk files`
-before you publish, and keep your repository private if it holds anything you would
-not show.
+computer only (see [Notes](#notes)).
 
-## Make it yours
+## Your changes stay on your machine
 
-1. Fork this repository on GitHub (or create an empty one: public or private).
-2. On your machine, install with your fork's URL (below), or, to back up the setup
-   you already have, follow [First time](#first-time).
-3. Every later `kdesk save` goes to your repository, with your own git and GitHub
-   sign-in. Nothing in kdesk names an account.
-
-## Using this setup without a fork
-
-Installed straight from this repository, kdesk works the same: change anything on your
-machine and save it. Only the repository's owner can push to it, so when GitHub refuses
-your push, `kdesk save` keeps your saves on your computer and says so; nothing fails, and
-Herdr's top bar shows "saved locally". Fork it whenever you want them online too.
+Change anything you like and save it with `kdesk save` (or Herdr's top bar). Your saves
+are kept in git on your computer, so you can see and undo them. This repository only
+takes changes from its owner: when GitHub refuses your push, `kdesk save` says the save
+stayed on your computer, nothing fails, and the top bar shows "saved locally".
 
 ## Install on a new machine
 
-1. Run the installer with your repository's URL (your fork, or this repository to get
-   this setup as it is):
+1. Run the installer:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.sh | bash -s https://github.com/<you>/<your-repo>.git
+   curl -fsSL https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.sh | bash
    ```
 
    It asks before every installation, reading your answers from the terminal. To read
    it first, download [`.kdesk/install.sh`](../.kdesk/install.sh) and run
-   `bash install.sh <url>`. For a private repository, download it from GitHub while
-   signed in.
-
-   A private repository needs credentials to clone. If it fails, run
-   `brew install gh && gh auth login && gh auth setup-git`, sign in with the account
-   that owns the repository, and try again.
+   `bash install.sh`.
 2. Follow the steps: prerequisites, Homebrew, Herdr app and core, command line
    tools, Caskaydia Mono Nerd Font, optional extras (Claude Code, Docker), restore
    and a `herdr-app check` of your mods.
@@ -87,10 +71,8 @@ pushed); its **Save** button opens a tab running `kdesk save`.
 
 ```sh
 ~/.kdesk/bin/kdesk init
-~/.kdesk/bin/kdesk files     # read this list before publishing anything
+~/.kdesk/bin/kdesk files     # what would be saved
 ~/.kdesk/bin/kdesk save "first save"
-git --git-dir="$HOME/.kdesk.git" remote add origin <url of your repository>
-~/.kdesk/bin/kdesk save --push
 ```
 
 ### History and undo

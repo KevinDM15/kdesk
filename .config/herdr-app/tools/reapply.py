@@ -367,6 +367,19 @@ patch("omarchy-bar/main.js", 'from "./fitleft.js"', [
     ("child(`@${space.machine}`))));", "child(`@${space.machine}`)))));"),
 ], "bar: left part as wide as its content (status chips next to it)")
 
+# 21) Pane headers: a pane named with pane.rename shows that name (a mod pane like HTTP showed its folder name).
+patch("omarchy-pane/main.js", "p.name || own ||", [
+    ('    const name = own || folder(p.cwd).split("/").pop() || p.program?.name || "shell";',
+     '    const name = p.name || own || folder(p.cwd).split("/").pop() || p.program?.name || "shell";'),
+], "pane: headers show the pane's own name")
+
+# 22) Tab bar: an HTTP button after the panel buttons, to the space's HTTP tab (httpbutton.js, a new file).
+patch("omarchy-tabs/main.js", 'from "./httpbutton.js"', [
+    ('import { jump } from "./jump.js";', 'import { jump } from "./jump.js";\nimport { httpButton } from "./httpbutton.js";'),
+    ('      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg"))));',
+     '      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))\n      .child(httpButton(t, stop, idle, hov, sel)));'),
+], "tabs: HTTP button")
+
 width = max(len(l) for l, _ in results)
 for label, status in results:
     print(f"{label.ljust(width)}  {status}")

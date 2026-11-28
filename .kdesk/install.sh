@@ -1,8 +1,8 @@
 #!/bin/bash
 # Bootstrap kdesk on a new machine. This file works on its own:
 #
-#   bash install.sh <repository-url>        (or: KDESK_REPO_URL=<url> bash install.sh)
-#   curl -fsSL <raw url of this file> | bash -s <repository-url>
+#   curl -fsSL https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.sh | bash
+#   bash install.sh [repository-url]        (default: the kdesk repository; or KDESK_REPO_URL)
 #
 # It installs what is needed to run kdesk (build prerequisites, Homebrew, git,
 # gum), clones the bare repository into ~/.kdesk.git and runs `kdesk install`.
@@ -13,6 +13,8 @@ set -o pipefail
 
 APT_PACKAGES="build-essential procps curl file git lsof playerctl xdg-utils"
 BREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+# The setup everyone installs. Only its owner pushes to it; everyone else's saves stay on their machine.
+KDESK_REPO="${KDESK_REPO_DEFAULT:-https://github.com/KevinDM15/kdesk.git}"
 
 BOOT_TMP=""
 
@@ -23,7 +25,7 @@ die() {
   exit "${2:-1}"
 }
 
-usage() { say "usage: bash install.sh <repository-url>   (or set KDESK_REPO_URL)"; }
+usage() { say "usage: bash install.sh [repository-url]   (default: $KDESK_REPO)"; }
 
 confirm() {
   local answer
@@ -159,11 +161,8 @@ main() {
     usage >&2
     die "too many arguments" 2
   fi
-  url="${1:-$url}"
-  if [ -z "$url" ] && [ ! -f "$HOME/.kdesk.git/HEAD" ]; then
-    usage >&2
-    die "no repository URL was given" 2
-  fi
+  url="${1:-${url:-$KDESK_REPO}}"
+  say "Setup: $url"
   install_prerequisites
   install_homebrew
   install_basics

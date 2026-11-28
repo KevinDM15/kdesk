@@ -340,7 +340,7 @@ export default class Pane extends View {
     const clean = (p.title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
     // A shell's title is often just its terminal address ("t4c"), which says nothing either.
     const own = clean && clean !== p.program?.name && clean !== "Claude Code" && clean !== p.terminal ? clean : "";
-    const name = own || folder(p.cwd).split("/").pop() || p.program?.name || "shell";
+    const name = p.name || own || folder(p.cwd).split("/").pop() || p.program?.name || "shell";
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const pane = p.pane;

@@ -259,11 +259,15 @@ test_bootstrap_clones_and_installs_a_new_machine() {
   kd save --yes >/dev/null || fail "the restored machine can save"
 }
 
-test_bootstrap_needs_a_repository_url() {
+test_bootstrap_installs_from_the_kdesk_repository_by_default() {
+  assert_contains "$(cat "$KDESK_SRC/install.sh")" 'KDESK_REPO_DEFAULT:-https://github.com/KevinDM15/kdesk.git'
+  saved_machine
+  new_home "$SANDBOX/fresh mac"
+  everything_installed
+  export KDESK_REPO_DEFAULT="$SANDBOX/remote.git"   # stands in for github.com/KevinDM15/kdesk.git
   run bootstrap
-  assert_eq "$RC" 2 "$OUT"
-  assert_contains "$OUT" "repository"
-  assert_not_contains "$(stub_log)" "brew install"
+  assert_exists "$HOME/.kdesk.git/HEAD"
+  assert_contains "$OUT" "$SANDBOX/remote.git"
   run bootstrap --nope
   assert_eq "$RC" 2 "$OUT"
 }
