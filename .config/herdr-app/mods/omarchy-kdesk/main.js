@@ -2,9 +2,9 @@
 // has not saved, or saves not pushed; checked every 15 seconds with one shell call (a few milliseconds), and hidden
 // on a machine without kdesk. A click opens this same mod as a dialog (props.dialog): the changed files, a message
 // box, and Save & push, which runs `kdesk save --yes --push "<message>"` (kdesk's secret guard still applies).
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, props, openOverlay, closeOverlay, notify, shared, setShared, theme, checking } from "herdr";
+import { exec, props, openOverlay, closeOverlay, playSound, shared, setShared, theme, checking } from "herdr";
 import { SCRIPT, SAVE, parseState, parseFiles, view, saveResult, dialogHeight, suggestMessage, ROWS } from "./state.js";
 
 const EVERY = 15000;
@@ -65,23 +65,32 @@ export default class Kdesk extends View {
     });
   }
 
+  // While it runs, the form is replaced by a loader (nothing left to click); on success the dialog shows
+  // "Guardado" in its middle with the done sound and closes itself; on a refusal the form comes back with why.
   save(cx) {
     if (this.busy) return;
     const p = props(), text = this.message.value().trim();
-    this.busy = true; this.error = null; cx.notify();
+    this.busy = true; this.error = null; this.message.blur(); cx.notify();
     cx.spawn(async cx => {
       const r = await exec("sh", ["-c", SAVE, "sh", text], { timeout: 120000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
       const result = saveResult(r);
       this.busy = false;
       setShared(TICK, Date.now());
-      if (result.ok) {
-        notify({ title: "kdesk", body: result.text, timeout: 3000 });
-        closeOverlay(p.overlay);
-        return;
-      }
-      this.error = result.text;
+      if (!result.ok) { this.error = result.text; cx.notify(); return; }
+      this.done = result.text;
+      playSound("done");
       cx.notify();
+      await cx.sleep(1600);
+      closeOverlay(p.overlay);
     });
+  }
+
+  // The dialog's middle, while saving and once saved.
+  centered(t, top, title, line) {
+    return v_flex().size_full().items_center().justify_center().gap(12)
+      .child(top)
+      .child(div().text_size(16).font_semibold().text_color(t.foreground).child(title))
+      .child(div().text_size(12).text_color(t.dim).child(line));
   }
 
   button(id, label, t, onClick, primary) {
@@ -93,6 +102,14 @@ export default class Kdesk extends View {
 
   renderDialog(t) {
     const p = props(), files = this.files;
+    if (this.done) {
+      return this.centered(t, div().size(52).flex().items_center().justify_center().border_2().border_color(t.ansi2)
+        .text_size(26).text_color(t.ansi2).child("✓"), "Guardado", this.done);
+    }
+    if (this.busy) {
+      return this.centered(t, svg("mods/omarchy-tabs/icons/spinner.svg").size(34).text_color(t.accent).spin(900),
+        "Saving and pushing…", "Checking for secrets, then sending it to your repository");
+    }
     const color = { A: t.ansi2, M: t.ansi3, D: t.ansi1 };
     const what = p.changes ? `${p.changes} ${p.changes === 1 ? "file changed" : "files changed"}` : `${p.ahead} saved, not pushed yet`;
     const list = files === null ? [div().text_color(t.dim).child("Loading…")]
@@ -122,7 +139,7 @@ export default class Kdesk extends View {
       .child(div().flex_1())
       .child(h_flex().gap(8).justify_end()
         .child(this.button("kd-cancel", "Cancel", t, () => closeOverlay(p.overlay)))
-        .child(this.button("kd-save", this.busy ? "Saving…" : "Save & push", t, cx => this.save(cx), true)));
+        .child(this.button("kd-save", "Save & push", t, cx => this.save(cx), true)));
   }
 
   render(cx) {
