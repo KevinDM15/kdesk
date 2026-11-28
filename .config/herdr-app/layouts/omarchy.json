@@ -61,6 +61,16 @@
           }
         },
         {
+          "id": "kdesk",
+          "type": "block",
+          "content": {
+            "mod": "omarchy-kdesk"
+          },
+          "size": {
+            "px": 190
+          }
+        },
+        {
           "id": "ai-usage",
           "type": "block",
           "content": {

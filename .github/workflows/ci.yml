@@ -33,3 +33,12 @@ jobs:
           cp -R .kdesk "$HOME/.kdesk"
           bash "$HOME/.kdesk/bin/kdesk" install --dry-run | tee "$RUNNER_TEMP/plan.txt"
           grep -q '\[8/8\] Verify your mods' "$RUNNER_TEMP/plan.txt"
+  secrets:
+    # A second filter, independent of kdesk's own guard: gitleaks over the whole history.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" zricethezav/gitleaks:v8.24.3 git /repo --redact --no-banner --exit-code 1

@@ -57,6 +57,9 @@ Running the installer again is safe: finished steps are skipped. `kdesk install
 asks first, and every remote install script is shown with its URL. Without a
 terminal the answer is no, so nothing is installed.
 
+In Herdr, the top bar says when the setup has changes kdesk has not saved (or saves not
+pushed); its **Save** button opens a tab running `kdesk save`.
+
 ## Daily use
 
 | Command | What it does |
@@ -143,6 +146,9 @@ For a false positive, copy the id from `[allow: <id>]` into
 
 The guard looks for known patterns. It cannot recognise every secret, so read the
 file list and the diff before publishing.
+
+On GitHub, every push is also checked by [gitleaks](https://github.com/gitleaks/gitleaks)
+over the whole history (`.github/workflows/ci.yml`), a second filter with its own rules.
 
 ## Platforms
 
