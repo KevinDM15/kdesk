@@ -47,10 +47,11 @@ export default class Fx extends View {
     const diff = v.prevRate ? (v.rate - v.prevRate) / v.prevRate * 100 : null;
     const arrow = diff === null || Math.abs(diff) < 0.005 ? null : diff > 0 ? "▲" : "▼";
     const color = diff > 0 ? t.ansi2 : t.ansi1;
-    return h_flex().size_full().items_center().justify_end().gap(6).px(10)
+    // A chip like the other status blocks of the top bar (sysmon, kdesk).
+    return h_flex().size_full().items_center().justify_end().pr(4).child(h_flex().h(22).px(9).gap(6).items_center().border_1().border_color(t.border).bg(t.foreground + "08")
       .child(div().flex_none().text_size(11).text_color(t.dim).child("USD/COP"))
       .child(div().flex_none().text_size(12).font_semibold().text_color(this.failed ? t.dim : t.foreground).child(money(v.rate)))
       .when(Boolean(arrow), el => el.child(div().flex_none().text_size(11).text_color(color)
-        .child(`${arrow}${Math.abs(diff).toFixed(2).replace(".", ",")}%`)));
+        .child(`${arrow}${Math.abs(diff).toFixed(2).replace(".", ",")}%`))));
   }
 }

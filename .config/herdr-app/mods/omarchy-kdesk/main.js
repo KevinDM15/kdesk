@@ -1,16 +1,22 @@
-// Top bar block: whether the setup has changes kdesk has not saved (or saves not pushed), with a Save button that
-// opens a terminal tab running `kdesk save`. Checked every 15 seconds with one shell call (a few milliseconds);
-// shows nothing on a machine without kdesk.
+// kdesk in Herdr. In the top bar (the layout's "kdesk" block): a chip that says whether the setup has changes kdesk
+// has not saved, or saves not pushed; checked every 15 seconds with one shell call (a few milliseconds), and hidden
+// on a machine without kdesk. A click opens this same mod as a dialog (props.dialog): the changed files, a message
+// box, and Save & push, which runs `kdesk save --yes --push "<message>"` (kdesk's secret guard still applies).
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { exec, run, spaces, focused, theme } from "herdr";
-import { SCRIPT, SAVE_ARGV, parseState, view } from "./state.js";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { exec, props, openOverlay, closeOverlay, notify, shared, setShared, theme, checking } from "herdr";
+import { SCRIPT, SAVE, parseState, parseFiles, view, saveResult, dialogHeight, suggestMessage, ROWS } from "./state.js";
 
 const EVERY = 15000;
+const TICK = "omarchy-kdesk.tick";        // bumped after a save, so the chip looks again at once
 
 export default class Kdesk extends View {
   init(_props, cx) {
+    const p = props();
+    this.dialog = Boolean(p?.dialog);
+    if (this.dialog) return this.initDialog(p, cx);
     this.state = { ready: false, changes: 0, ahead: 0 };
+    this.tick = shared(TICK);
     this.refresh(cx);
     cx.timer.every(EVERY, cx => this.refresh(cx));
   }
@@ -24,21 +30,105 @@ export default class Kdesk extends View {
     });
   }
 
-  save() {
-    const space = focused()?.space ?? spaces().find(s => s.active)?.id;
-    run("tab.new", { name: "kdesk save", ...(space ? { space } : {}), argv: SAVE_ARGV });
+  open() {
+    const { changes, ahead } = this.state;
+    openOverlay({ mod: "omarchy-kdesk", kind: "dialog", width: 560, height: dialogHeight(changes), props: { dialog: true, changes, ahead } });
   }
 
-  render() {
-    const t = theme(), v = view(this.state);
+  // The chip: a dot, what is pending, and Save when there is something to save or push.
+  chip(t) {
+    const v = view(this.state);
     if (!v) return div();
     const color = v.tone === "ok" ? t.ansi2 : t.accent;
-    return h_flex().size_full().items_center().justify_start().gap(8).px(10).text_size(12)
-      .child(div().flex_none().text_size(12).text_color(t.border).child("│"))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child("kdesk"))
-      .child(div().flex_none().text_color(color).child(v.text))
-      .when(v.save, el => el.child(div().id("kdesk-save").flex_none().px(6).text_size(11).cursor_pointer()
-        .border_1().border_color(t.accent).text_color(t.accent).hover(s => s.bg(t.accent).text_color(t.background))
-        .on_click(() => this.save()).child("Save")));
+    return h_flex().size_full().items_center().justify_end().pr(4)
+      .child(h_flex().id("kdesk-chip").h(22).px(9).gap(7).items_center().border_1().border_color(t.border)
+        .bg(t.foreground + "08").text_size(12)
+        .when(v.save, el => el.cursor_pointer().hover(s => s.bg(t.foreground + "14")).on_click(() => this.open()))
+        .child(div().size(6).flex_none().bg(color))
+        .child(div().flex_none().text_color(t.dim).child("kdesk"))
+        .child(div().flex_none().text_color(v.save ? t.foreground : t.muted).child(v.text))
+        .when(v.save, el => el.child(div().flex_none().px(6).text_size(11).bg(t.accent).text_color(t.background).child("Save"))));
+  }
+
+  // ---- the dialog ----
+
+  initDialog(p, cx) {
+    if (checking() || !p?.overlay) return;
+    this.files = null; this.busy = false; this.error = null;
+    this.message = InputState.new({ placeholder: "What changed? Write it, or Generate message" });
+    this.message.on("submit", (_e, cx) => this.save(cx));
+    cx.spawn(async cx => {
+      this.message.focus();
+      const r = await exec("sh", ["-c", SCRIPT], { timeout: 10000 }).catch(() => null);
+      this.files = parseFiles(r?.stdout);
+      cx.notify();
+    });
+  }
+
+  save(cx) {
+    if (this.busy) return;
+    const p = props(), text = this.message.value().trim();
+    this.busy = true; this.error = null; cx.notify();
+    cx.spawn(async cx => {
+      const r = await exec("sh", ["-c", SAVE, "sh", text], { timeout: 120000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+      const result = saveResult(r);
+      this.busy = false;
+      setShared(TICK, Date.now());
+      if (result.ok) {
+        notify({ title: "kdesk", body: result.text, timeout: 3000 });
+        closeOverlay(p.overlay);
+        return;
+      }
+      this.error = result.text;
+      cx.notify();
+    });
+  }
+
+  button(id, label, t, onClick, primary) {
+    return div().id(id).px(14).py(6).text_size(12).cursor_pointer().border_1()
+      .border_color(primary ? t.accent : t.border).bg(primary ? t.accent + "22" : t.foreground + "00")
+      .text_color(t.foreground).hover(s => s.bg(t.foreground + "14"))
+      .on_click((_e, cx) => onClick(cx)).child(label);
+  }
+
+  renderDialog(t) {
+    const p = props(), files = this.files;
+    const color = { A: t.ansi2, M: t.ansi3, D: t.ansi1 };
+    const what = p.changes ? `${p.changes} ${p.changes === 1 ? "file changed" : "files changed"}` : `${p.ahead} saved, not pushed yet`;
+    const list = files === null ? [div().text_color(t.dim).child("Loading…")]
+      : !files.length ? [div().text_color(t.dim).child("Nothing to save: Save & push sends the saves not pushed yet.")]
+      : files.slice(0, ROWS).map(f => h_flex().h(22).gap(10).items_center()
+        .child(div().w(12).flex_none().text_color(color[f.kind]).child(f.kind))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(f.path)));
+    const more = files && files.length > ROWS ? files.length - ROWS : 0;
+    return v_flex().size_full().p(16).gap(10).text_size(12)
+      .child(h_flex().items_center().gap(8)
+        .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Save your setup"))
+        .child(div().flex_1())
+        .child(div().text_size(11).text_color(t.dim).child(what)))
+      .child(v_flex().px(10).py(6).border_1().border_color(t.border).bg(t.background).children(list)
+        .when(more > 0, el => el.child(div().h(20).text_color(t.dim).child(`and ${more} more`))))
+      .child(h_flex().gap(8).items_center()
+        .child(Input.new(this.message).flex_1().min_w(0).h(32).px(8).items_center().border_1()
+          .border_color(this.error ? t.ansi1 : t.accent).bg(t.background).text_size(13).text_color(t.foreground))
+        // Writes a message from the changed files; it can still be edited or replaced.
+        .when(Boolean(files?.length), el => el.child(div().id("kd-generate").h(32).px(10).flex().flex_none().items_center()
+          .text_size(12).cursor_pointer().border_1().border_color(t.border).text_color(t.foreground)
+          .hover(s => s.bg(t.foreground + "14"))
+          .on_click((_e, cx) => { this.message.set_value(suggestMessage(files)); this.message.focus(); this.error = null; cx.notify(); })
+          .child("Generate message"))))
+      .child(div().text_size(11).text_color(this.error ? t.ansi1 : t.dim)
+        .child(this.error ?? "kdesk checks for secrets before saving, then pushes to your repository."))
+      .child(div().flex_1())
+      .child(h_flex().gap(8).justify_end()
+        .child(this.button("kd-cancel", "Cancel", t, () => closeOverlay(p.overlay)))
+        .child(this.button("kd-save", this.busy ? "Saving…" : "Save & push", t, cx => this.save(cx), true)));
+  }
+
+  render(cx) {
+    const t = theme();
+    if (this.dialog) return this.files === undefined ? div() : this.renderDialog(t);
+    if (shared(TICK) !== this.tick) { this.tick = shared(TICK); this.refresh(cx); }
+    return this.chip(t);
   }
 }

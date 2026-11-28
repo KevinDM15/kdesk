@@ -35,10 +35,9 @@ export default class Sysmon extends View {
     const part = (label, value, color) => h_flex().flex_none().gap(5).items_center()
       .child(div().text_size(11).text_color(t.dim).child(label))
       .child(div().text_size(12).text_color(color).child(value));
-    // Starts at the left of its block, right after the dollar block: the two read as one group, with a thin divider.
-    return h_flex().size_full().items_center().justify_start().gap(14).px(10)
-      .child(div().flex_none().text_size(12).text_color(t.border).child("│"))
+    // A chip like the other status blocks of the top bar (fx, kdesk).
+    return h_flex().size_full().items_center().justify_end().pr(4).child(h_flex().h(22).px(9).gap(12).items_center().border_1().border_color(t.border).bg(t.foreground + "08")
       .child(part("RAM", ram, ramColor))
-      .child(part("CPU", `${Math.round(this.cpu)}%`, cpuColor));
+      .child(part("CPU", `${Math.round(this.cpu)}%`, cpuColor)));
   }
 }

@@ -36,7 +36,7 @@
             }
           },
           "size": {
-            "weight": 3
+            "weight": 1
           },
           "window_drag": true
         },
@@ -57,7 +57,7 @@
             "mod": "omarchy-sysmon"
           },
           "size": {
-            "px": 165
+            "px": 154
           }
         },
         {
@@ -80,7 +80,7 @@
             }
           },
           "size": {
-            "weight": 2.5
+            "px": 330
           },
           "window_drag": true
         },

@@ -29,8 +29,77 @@ export function view({ ready, changes, ahead }) {
   return { text: "saved", tone: "ok", save: false };
 }
 
-// The terminal command of the Save button: asks for a message, then runs the usual save, which shows the files
-// and asks before committing and before pushing.
-export const SAVE_ARGV = ["sh", "-c", `printf 'Save message (Enter for a dated one): '; read -r m
-"$HOME/.kdesk/bin/kdesk" save \${m:+"$m"}
-printf '\\nPress Enter to close. '; read -r _`];
+// The Save dialog: the changed files from `kdesk status` (SCRIPT's first part), as git letters.
+const KIND = { modified: "M", new: "A", deleted: "D" };
+export function parseFiles(stdout) {
+  const [status] = String(stdout ?? "").split(/^--$/m);
+  return status.split("\n").map(line => /^(modified|new|deleted)\s+(.+)$/.exec(line)).filter(Boolean)
+    .map(([, kind, path]) => ({ kind: KIND[kind], path }));
+}
+
+// Saves with the message ($1; empty: kdesk's dated one) and pushes. kdesk still runs its secret guard.
+export const SAVE = '"$HOME/.kdesk/bin/kdesk" save --yes --push ${1:+"$1"}';
+
+// What happened, in one line; on a refusal, kdesk's own lines that say why.
+export function saveResult(r) {
+  if (!r) return { ok: false, text: "kdesk did not answer" };
+  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  const pushed = /^To \S+/m.test(out);
+  if (r.code === 0) {
+    const saved = /^Saved: /m.test(r.stdout ?? "");
+    return { ok: true, text: saved ? (pushed ? "Saved and pushed" : "Saved") : pushed ? "Pushed" : "Nothing to save" };
+  }
+  const why = out.split("\n").filter(line => /^(error|secret|warning):|^\s*\S+:\d+ /.test(line)).slice(-4);
+  return { ok: false, text: why.join("\n") || out.trim().split("\n").slice(-3).join("\n") || "The save failed" };
+}
+
+export const ROWS = 8;
+export const dialogHeight = files => 214 + Math.min(Math.max(files, 1), ROWS) * 22;
+
+// A conventional commit message from the changed files (the dialog's Generate button), made here from the paths
+// alone: instant, offline, nothing is sent anywhere. One area: its files by name; several: the areas.
+const SPECIAL = { ci: "ci", docs: "docs", tests: "test" };
+const HERDR = { layouts: "layout", themes: "themes", backgrounds: "backgrounds", tools: "tools",
+  "keys.json": "keys", "settings.json": "settings", "programs.json": "programs" };
+const MAX = 3;
+
+function areaOf(path) {
+  const p = path.split("/");
+  if (p[0] === ".github") return p[1] === "workflows" ? "ci" : "docs";
+  if (p[0] === ".kdesk") return p[1] === "tests" || p[1] === "mod-tests" ? "tests" : "kdesk";
+  if (p[0] === ".config" && p[1] === "nvim") return "nvim";
+  if (p[0] === ".config" && p[1] === "herdr-app") {
+    if (p[2] === "mods" && p[3]) return p[3].replace(/^omarchy-/, "");
+    return HERDR[p[2]] ?? "herdr";
+  }
+  return p[0].replace(/^\./, "");
+}
+
+const listed = names => names.length > MAX ? `${names.slice(0, MAX).join(", ")} and ${names.length - MAX} more` : names.join(", ");
+
+export function suggestMessage(files) {
+  if (!files?.length) return "";
+  const areas = [...new Set(files.map(f => areaOf(f.path)))];
+  const kinds = new Set(files.map(f => f.kind));
+  const special = areas.length === 1 ? SPECIAL[areas[0]] : areas.every(a => SPECIAL[a] && SPECIAL[a] === SPECIAL[areas[0]]) ? SPECIAL[areas[0]] : null;
+  const type = special ?? (kinds.has("A") ? "feat" : "chore");
+  const scope = !special && areas.length === 1 ? `(${areas[0]})` : "";
+  let what;
+  if (areas.length === 1) {
+    const base = f => f.path.slice(f.path.lastIndexOf("/") + 1);
+    const groups = [["add", "A"], ["update", "M"], ["remove", "D"]]
+      .map(([verb, kind]) => [verb, files.filter(f => f.kind === kind).map(base)]).filter(([, names]) => names.length);
+    let left = MAX;
+    const parts = [];
+    for (const [verb, names] of groups) {
+      if (left <= 0) break;
+      parts.push(`${verb} ${names.slice(0, left).join(", ")}`);
+      left -= names.length;
+    }
+    what = parts.join(", ") + (left < 0 ? ` and ${-left} more` : "");
+  } else {
+    const verb = kinds.size === 1 && kinds.has("A") ? "add" : kinds.size === 1 && kinds.has("D") ? "remove" : "update";
+    what = `${verb} ${listed(areas)}`;
+  }
+  return `${type}${scope}: ${what}`;
+}

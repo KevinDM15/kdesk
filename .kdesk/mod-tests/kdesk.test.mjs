@@ -28,3 +28,72 @@ test("the bar says what to do", () => {
   assert.deepEqual(view({ ready: true, changes: 0, ahead: 2 }), { text: "2 not pushed", tone: "warn", save: true });
   assert.deepEqual(view({ ready: false, changes: 0, ahead: 0 }), null);
 });
+
+import { parseFiles, saveResult, dialogHeight } from "../../.config/herdr-app/mods/omarchy-kdesk/state.js";
+
+test("the dialog lists each changed file with its kind", () => {
+  assert.deepEqual(parseFiles("modified  .config/nvim/init.lua\nnew       a b/c.js\ndeleted   x\n--\n1\n"), [
+    { kind: "M", path: ".config/nvim/init.lua" }, { kind: "A", path: "a b/c.js" }, { kind: "D", path: "x" }]);
+  assert.deepEqual(parseFiles("No changes since the last save.\n--\n2\n"), []);
+});
+
+test("a save that committed and pushed", () => {
+  const r = saveResult({ code: 0, stdout: "== Files in this save\nSaved: feat: x\n", stderr: "To https://github.com/a/b.git\n   1..2  HEAD -> main\n" });
+  assert.deepEqual(r, { ok: true, text: "Saved and pushed" });
+});
+
+test("only a push of earlier saves", () => {
+  assert.deepEqual(saveResult({ code: 0, stdout: "Nothing to save.\n", stderr: "To https://github.com/a/b.git\n" }), { ok: true, text: "Pushed" });
+  assert.deepEqual(saveResult({ code: 0, stdout: "Nothing to save.\n", stderr: "" }), { ok: true, text: "Nothing to save" });
+});
+
+test("a refused save shows kdesk's reason, not the whole output", () => {
+  const r = saveResult({ code: 1, stdout: "== Files\n", stderr: "secret: .config/x.json:3 (token) [allow: ab12]\nerror: nothing was saved. Remove the secret, or add a false positive to manifest/secrets-allow.\n" });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /secret: \.config\/x\.json:3/);
+  assert.match(r.text, /nothing was saved/);
+  assert.deepEqual(saveResult(null), { ok: false, text: "kdesk did not answer" });
+});
+
+test("the dialog grows with the files, up to eight rows", () => {
+  assert.equal(dialogHeight(1) < dialogHeight(5), true);
+  assert.equal(dialogHeight(8), dialogHeight(30));
+});
+
+import { suggestMessage } from "../../.config/herdr-app/mods/omarchy-kdesk/state.js";
+
+const F = (kind, path) => ({ kind, path });
+
+test("one area: its name as scope and the file names", () => {
+  assert.equal(suggestMessage([F("M", ".config/herdr-app/mods/omarchy-kdesk/main.js"), F("M", ".config/herdr-app/mods/omarchy-kdesk/state.js")]),
+    "chore(kdesk): update main.js, state.js");
+  assert.equal(suggestMessage([F("M", ".config/nvim/lua/plugins/diff.lua")]), "chore(nvim): update diff.lua");
+});
+
+test("new files make it a feature, removed ones say so", () => {
+  assert.equal(suggestMessage([F("A", ".config/herdr-app/mods/omarchy-notes/tags.js"), F("M", ".config/herdr-app/mods/omarchy-notes/main.js")]),
+    "feat(notes): add tags.js, update main.js");
+  assert.equal(suggestMessage([F("D", ".config/nvim/lua/plugins/minimap.lua")]), "chore(nvim): remove minimap.lua");
+});
+
+test("several areas are named, not every file", () => {
+  assert.equal(suggestMessage([F("M", ".config/herdr-app/mods/omarchy-fx/main.js"), F("M", ".config/herdr-app/mods/omarchy-sysmon/main.js"),
+    F("M", ".config/herdr-app/layouts/omarchy.json")]), "chore: update fx, sysmon, layout");
+  assert.equal(suggestMessage([F("M", ".config/nvim/a.lua"), F("M", ".config/herdr-app/keys.json"), F("M", ".kdesk/lib/repo.sh"), F("M", ".config/herdr-app/themes/x.json")]),
+    "chore: update nvim, keys, kdesk and 1 more");
+});
+
+test("docs, ci and tests get their own type", () => {
+  assert.equal(suggestMessage([F("M", ".github/README.md"), F("M", ".github/header/src/Header.tsx")]), "docs: update README.md, Header.tsx");
+  assert.equal(suggestMessage([F("M", ".github/workflows/ci.yml")]), "ci: update ci.yml");
+  assert.equal(suggestMessage([F("A", ".kdesk/tests/test_x.sh"), F("M", ".kdesk/mod-tests/kdesk.test.mjs")]), "test: add test_x.sh, update kdesk.test.mjs");
+});
+
+test("many files in one area are counted", () => {
+  const files = ["a", "b", "c", "d", "e"].map(n => F("M", `.config/nvim/lua/${n}.lua`));
+  assert.equal(suggestMessage(files), "chore(nvim): update a.lua, b.lua, c.lua and 2 more");
+});
+
+test("nothing changed: no suggestion", () => {
+  assert.equal(suggestMessage([]), "");
+});
