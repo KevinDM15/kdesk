@@ -1,5 +1,7 @@
 # kdesk
 
+<p align="center"><img src="header.gif" width="100%" alt="The kdesk installer runs its eight steps in a terminal, then Herdr opens with nvim showing changed lines, the Files panel and the GitHub account switcher."></p>
+
 Back up your [Herdr](https://herdr.dev) app and Neovim setup in git, and rebuild it
 on a new machine with a step-by-step installer. This repository ships one working
 setup (mods, layouts, Neovim config) that you can use as it is or change.

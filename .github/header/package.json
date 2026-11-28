@@ -1,0 +1,17 @@
+{
+  "name": "kdesk-header",
+  "private": true,
+  "description": "The animated header of the kdesk README, made with Remotion.",
+  "scripts": {
+    "font": "sh scripts/font.sh",
+    "studio": "remotion studio src/index.ts",
+    "render": "sh scripts/render.sh"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/fonts": "4.0.547",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.547"
+  }
+}

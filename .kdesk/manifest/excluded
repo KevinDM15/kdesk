@@ -7,6 +7,10 @@
 /.kdesk/notes
 /.kdesk/odd
 
+# The README header's build: rendered frames and the font copied from the system
+/.github/header/out
+/.github/header/public
+
 # Herdr state and files Herdr writes
 /.config/herdr-app/shared.json
 /.config/herdr-app/view.json
