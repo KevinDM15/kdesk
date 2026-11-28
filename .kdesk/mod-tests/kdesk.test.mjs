@@ -5,11 +5,11 @@ import { parseState, view } from "../../.config/herdr-app/mods/omarchy-kdesk/sta
 
 test("changed files and unpushed saves are counted", () => {
   const out = "modified  .config/nvim/init.lua\nnew       .config/herdr-app/mods/x/main.js\ndeleted   .kdesk/old.sh\n--\n2\n";
-  assert.deepEqual(parseState(out), { ready: true, changes: 3, ahead: 2 });
+  assert.deepEqual(parseState(out), { ready: true, changes: 3, ahead: 2, local: false });
 });
 
 test("a clean setup has nothing to save", () => {
-  assert.deepEqual(parseState("No changes since the last save.\n--\n0\n"), { ready: true, changes: 0, ahead: 0 });
+  assert.deepEqual(parseState("No changes since the last save.\n--\n0\n"), { ready: true, changes: 0, ahead: 0, local: false });
 });
 
 test("no kdesk repository on this machine", () => {
@@ -18,7 +18,7 @@ test("no kdesk repository on this machine", () => {
 });
 
 test("no upstream yet counts as nothing unpushed", () => {
-  assert.deepEqual(parseState("modified  a\n--\n\n"), { ready: true, changes: 1, ahead: 0 });
+  assert.deepEqual(parseState("modified  a\n--\n\n"), { ready: true, changes: 1, ahead: 0, local: false });
 });
 
 test("the bar says what to do", () => {
@@ -96,4 +96,38 @@ test("many files in one area are counted", () => {
 
 test("nothing changed: no suggestion", () => {
   assert.equal(suggestMessage([]), "");
+});
+
+test("a copy of someone else's setup: its saves are local, nothing is pending", () => {
+  const state = parseState("No changes since the last save.\n--\n3\nlocal\n");
+  assert.deepEqual(state, { ready: true, changes: 0, ahead: 3, local: true });
+  assert.deepEqual(view(state), { text: "saved locally", tone: "ok", save: false });
+  assert.deepEqual(view({ ...state, changes: 2 }), { text: "2 changes", tone: "warn", save: true });
+  assert.equal(parseState("--\n0\n").local, false);
+});
+
+test("a save kept on this computer is a success", () => {
+  const r = saveResult({ code: 0, stdout: "Saved: x\nSaved on this computer. https://github.com/a/b.git only takes changes from its owner, so yours stay here.\n", stderr: "remote: Permission to a/b.git denied to c.\n" });
+  assert.deepEqual(r, { ok: true, text: "Saved on this computer" });
+});
+
+test("the status script succeeds whether or not saves stay local", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { SCRIPT } = await import("../../.config/herdr-app/mods/omarchy-kdesk/state.js");
+  const home = mkdtempSync(`${tmpdir()}/kdesk-chip-`);
+  mkdirSync(`${home}/.kdesk/bin`, { recursive: true }); mkdirSync(`${home}/.kdesk.git`);
+  writeFileSync(`${home}/.kdesk.git/HEAD`, "ref: refs/heads/main\n");
+  writeFileSync(`${home}/.kdesk/bin/kdesk`, "#!/bin/sh\necho 'modified  a'\n"); chmodSync(`${home}/.kdesk/bin/kdesk`, 0o755);
+  const run = () => execFileSync("sh", ["-c", SCRIPT], { encoding: "utf8", env: { ...process.env, HOME: home } });
+  assert.equal(parseState(run()).local, false);   // exits 0 without the marker (it used to exit 1: no chip)
+  writeFileSync(`${home}/.kdesk.git/kdesk-local-only`, "");
+  assert.equal(parseState(run()).local, true);
+});
+
+test("saved locally only while saves are waiting; a sign-in problem says so", () => {
+  assert.deepEqual(view({ ready: true, changes: 0, ahead: 0, local: true }), { text: "saved", tone: "ok", save: false });
+  const r = saveResult({ code: 0, stdout: "Saved: x\nSaved on this computer, not pushed: https://github.com/a/b.git asked for a GitHub sign-in.\n", stderr: "" });
+  assert.deepEqual(r, { ok: true, text: "Saved on this computer, not pushed: sign in to GitHub" });
 });

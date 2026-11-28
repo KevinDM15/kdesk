@@ -1,12 +1,14 @@
 // What the top bar's kdesk block shows, from one shell call (SCRIPT). Pure, so it can be tested alone.
 
 // Prints `kdesk status` (one line per changed file), a `--` line, then how many saves are not pushed (empty with
-// no upstream). Prints `missing` when kdesk is not set up on this machine.
+// no upstream), then `local` when saves stay on this computer (the repository is not this person's: kdesk save
+// keeps them here). Prints `missing` when kdesk is not set up on this machine.
 export const SCRIPT = `k="$HOME/.kdesk/bin/kdesk"; g="$HOME/.kdesk.git"
 [ -x "$k" ] && [ -f "$g/HEAD" ] || { echo missing; exit 0; }
 "$k" status 2>/dev/null
 echo --
-git --git-dir="$g" rev-list --count '@{u}..HEAD' 2>/dev/null`;
+git --git-dir="$g" rev-list --count '@{u}..HEAD' 2>/dev/null
+if [ -f "$g/kdesk-local-only" ] && [ "$(cat "$g/kdesk-local-only")" = "$(git --git-dir="$g" config --get remote.origin.url)" ]; then echo local; fi`;
 
 const CHANGE = /^(modified|new|deleted)\s/;
 
@@ -15,16 +17,18 @@ export function parseState(stdout) {
   if (!text.includes("\n--\n") && !text.startsWith("--\n")) return { ready: false, changes: 0, ahead: 0 };
   const [status, rest] = text.split(/^--$/m);
   const changes = status.split("\n").filter(line => CHANGE.test(line)).length;
-  const ahead = Number.parseInt(rest.trim(), 10) || 0;
-  return { ready: true, changes, ahead };
+  const after = rest.split("\n").map(line => line.trim());
+  const ahead = Number.parseInt(after[1], 10) || 0;
+  return { ready: true, changes, ahead, local: after.includes("local") };
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // null: nothing to show (kdesk is not set up here).
-export function view({ ready, changes, ahead }) {
+export function view({ ready, changes, ahead, local }) {
   if (!ready) return null;
   if (changes) return { text: plural(changes, "change", "changes"), tone: "warn", save: true };
+  if (local && ahead) return { text: "saved locally", tone: "ok", save: false };
   if (ahead) return { text: `${ahead} not pushed`, tone: "warn", save: true };
   return { text: "saved", tone: "ok", save: false };
 }
@@ -46,6 +50,8 @@ export function saveResult(r) {
   const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
   const pushed = /^To \S+/m.test(out);
   if (r.code === 0) {
+    if (/^Saved on this computer, not pushed/m.test(out)) return { ok: true, text: "Saved on this computer, not pushed: sign in to GitHub" };
+    if (/^Saved on this computer\./m.test(out)) return { ok: true, text: "Saved on this computer" };
     const saved = /^Saved: /m.test(r.stdout ?? "");
     return { ok: true, text: saved ? (pushed ? "Saved and pushed" : "Saved") : pushed ? "Pushed" : "Nothing to save" };
   }

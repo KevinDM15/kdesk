@@ -31,8 +31,8 @@ export default class Kdesk extends View {
   }
 
   open() {
-    const { changes, ahead } = this.state;
-    openOverlay({ mod: "omarchy-kdesk", kind: "dialog", width: 560, height: dialogHeight(changes), props: { dialog: true, changes, ahead } });
+    const { changes, ahead, local } = this.state;
+    openOverlay({ mod: "omarchy-kdesk", kind: "dialog", width: 560, height: dialogHeight(changes), props: { dialog: true, changes, ahead, local: Boolean(local) } });
   }
 
   // The chip: a dot, what is pending, and Save when there is something to save or push.
@@ -108,7 +108,7 @@ export default class Kdesk extends View {
     }
     if (this.busy) {
       return this.centered(t, svg("mods/omarchy-tabs/icons/spinner.svg").size(34).text_color(t.accent).spin(900),
-        "Saving and pushing…", "Checking for secrets, then sending it to your repository");
+        p.local ? "Saving…" : "Saving and pushing…", p.local ? "Checking for secrets, then saving on this computer" : "Checking for secrets, then sending it to your repository");
     }
     const color = { A: t.ansi2, M: t.ansi3, D: t.ansi1 };
     const what = p.changes ? `${p.changes} ${p.changes === 1 ? "file changed" : "files changed"}` : `${p.ahead} saved, not pushed yet`;
@@ -135,11 +135,12 @@ export default class Kdesk extends View {
           .on_click((_e, cx) => { this.message.set_value(suggestMessage(files)); this.message.focus(); this.error = null; cx.notify(); })
           .child("Generate message"))))
       .child(div().text_size(11).text_color(this.error ? t.ansi1 : t.dim)
-        .child(this.error ?? "kdesk checks for secrets before saving, then pushes to your repository."))
+        .child(this.error ?? (p.local ? "Saved on this computer: this setup's repository takes changes from its owner only."
+          : "kdesk checks for secrets before saving, then pushes to your repository.")))
       .child(div().flex_1())
       .child(h_flex().gap(8).justify_end()
         .child(this.button("kd-cancel", "Cancel", t, () => closeOverlay(p.overlay)))
-        .child(this.button("kd-save", "Save & push", t, cx => this.save(cx), true)));
+        .child(this.button("kd-save", p.local ? "Save" : "Save & push", t, cx => this.save(cx), true)));
   }
 
   render(cx) {

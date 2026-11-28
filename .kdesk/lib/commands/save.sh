@@ -58,10 +58,22 @@ save_push() {
     ui_info "Not pushed."
     return 0
   fi
-  repo_push "$remote" || {
-    ui_error "push failed; the commit is kept in the local repository"
-    return 1
-  }
+  repo_push "$remote"
+  case $? in
+    0) ;;
+    3)
+      ui_info "Saved on this computer. $url only takes changes from its owner, so yours stay here."
+      ui_info "(If it is your repository, sign in with: gh auth login, then save again.)"
+      ;;
+    4)
+      ui_info "Saved on this computer, not pushed: $url asked for a GitHub sign-in."
+      ui_info "Sign in (gh auth login, or load your ssh key), then save again to push."
+      ;;
+    *)
+      ui_error "push failed; the commit is kept in the local repository"
+      return 1
+      ;;
+  esac
 }
 
 cmd_save() {

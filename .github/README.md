@@ -27,6 +27,13 @@ not show.
 3. Every later `kdesk save` goes to your repository, with your own git and GitHub
    sign-in. Nothing in kdesk names an account.
 
+## Using this setup without a fork
+
+Installed straight from this repository, kdesk works the same: change anything on your
+machine and save it. Only the repository's owner can push to it, so when GitHub refuses
+your push, `kdesk save` keeps your saves on your computer and says so; nothing fails, and
+Herdr's top bar shows "saved locally". Fork it whenever you want them online too.
+
 ## Install on a new machine
 
 1. Run the installer with your repository's URL (your fork, or this repository to get

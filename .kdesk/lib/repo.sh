@@ -260,5 +260,33 @@ repo_outgoing() {
   repo_git log --reverse --no-renames --name-status --format='commit %h %s' HEAD --not --remotes="$1"
 }
 
-# The pre-push hook scans what is sent.
-repo_push() { repo_git push -u "$1" HEAD; }
+# Set while pushes are refused because the repository is not this person's (a copy installed from someone else's
+# setup): saves stay on this computer. A push that works removes it.
+KDESK_LOCAL_ONLY="kdesk-local-only"
+# Holds the URL that refused: pointing kdesk at another repository (your fork) ends it.
+repo_local_only() { [ -f "$KDESK_GIT_DIR/$KDESK_LOCAL_ONLY" ] && [ "$(cat "$KDESK_GIT_DIR/$KDESK_LOCAL_ONLY")" = "$(repo_remote_url "$(repo_remote)")" ]; }
+
+# The pre-push hook scans what is sent. Exit 3: GitHub refused this signed-in person (not a collaborator): it
+# lasts, saves stay here (the mark). Exit 4: no usable sign-in (none, expired, ssh key not loaded): the owner gets
+# that too, so nothing is marked and the push is offered again. 1: any other failure. Git never prompts.
+repo_push() {
+  local out status
+  out="$(GIT_TERMINAL_PROMPT=0 repo_git push -u "$1" HEAD 2>&1)"
+  status=$?
+  [ -z "$out" ] || printf '%s\n' "$out" >&2
+  if [ $status = 0 ]; then
+    rm -f "$KDESK_GIT_DIR/$KDESK_LOCAL_ONLY"
+    return 0
+  fi
+  case "$out" in
+    *" denied to "* | *"error: 403"*)
+      repo_remote_url "$1" >"$KDESK_GIT_DIR/$KDESK_LOCAL_ONLY"   # the repository that refused
+      return 3
+      ;;
+    *"could not read Username"* | *"Authentication failed"* | *"Permission denied (publickey)"* | \
+      *"terminal prompts disabled"* | *"Invalid username or"*)
+      return 4
+      ;;
+  esac
+  return 1
+}
