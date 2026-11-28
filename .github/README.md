@@ -2,6 +2,8 @@
 
 <p align="center"><img src="header.gif" width="100%" alt="The kdesk installer runs its eight steps in a terminal, then Herdr opens with nvim showing changed lines, the Files panel and the GitHub account switcher."></p>
 
+[![ci](https://github.com/KevinDM15/kdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/KevinDM15/kdesk/actions/workflows/ci.yml)
+
 Back up your [Herdr](https://herdr.dev) app and Neovim setup in git, and rebuild it
 on a new machine with a step-by-step installer. This repository ships one working
 setup (mods, layouts, Neovim config) that you can use as it is or change.
@@ -150,6 +152,9 @@ Packages come from Homebrew everywhere. On Linux, the prerequisites are installe
 with `apt-get`; on other distributions the installer says what to install.
 
 ## Tests
+
+GitHub runs them on every push, on macOS and Linux, and plans the installer on a fresh
+home folder (`.github/workflows/ci.yml`). To run them here:
 
 ```sh
 /bin/bash ~/.kdesk/tests/run.sh          # optional argument: a name filter

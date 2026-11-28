@@ -98,6 +98,7 @@ test_links_inside_excluded_folders_are_ignored() {
 }
 
 test_an_unreadable_tracked_folder_aborts_save() {
+  [ "$(id -u)" -ne 0 ] || return 0 # root reads any folder: nothing to test
   saved_once
   local head
   head="$(kgit rev-parse HEAD)"

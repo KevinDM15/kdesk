@@ -1,0 +1,35 @@
+# Runs on every push: kdesk's tests and the mods' tests on macOS and Linux, then the installer in dry-run mode
+# on a fresh home folder (it plans every step and changes nothing).
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Git identity for the test repositories
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+      - name: kdesk tests
+        run: /bin/bash .kdesk/tests/run.sh
+      - name: Mod tests
+        run: node --test .kdesk/mod-tests/*.test.mjs
+      - name: Installer, dry run on a fresh home
+        run: |
+          export HOME="$RUNNER_TEMP/fresh-home"
+          mkdir -p "$HOME"
+          cp -R .kdesk "$HOME/.kdesk"
+          bash "$HOME/.kdesk/bin/kdesk" install --dry-run | tee "$RUNNER_TEMP/plan.txt"
+          grep -q '\[8/8\] Verify your mods' "$RUNNER_TEMP/plan.txt"

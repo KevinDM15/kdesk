@@ -7,7 +7,7 @@ test_notes_are_kept_locally_and_never_committed() {
   run kd save --yes
   assert_eq "$RC" 0 "$OUT"
   assert_contains "$(cat "$HOME/$LOCAL_NOTES")" "buy milk"
-  assert_eq "$(stat -f %Lp "$HOME/$LOCAL_NOTES" 2>/dev/null || stat -c %a "$HOME/$LOCAL_NOTES")" 600
+  assert_eq "$(stat -c %a "$HOME/$LOCAL_NOTES" 2>/dev/null || stat -f %Lp "$HOME/$LOCAL_NOTES")" 600
   assert_no_line "$(committed_files)" "$LOCAL_NOTES"
   assert_not_contains "$(kgit grep -I 'buy milk' HEAD -- . ':!.kdesk/tests' 2>/dev/null)" "buy milk" "a note reached the repository"
   assert_not_contains "$OUT" "buy milk" "note text must never be printed"
