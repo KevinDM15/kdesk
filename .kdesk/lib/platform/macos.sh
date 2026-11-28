@@ -2,6 +2,12 @@
 
 platform_label() { echo "macOS"; }
 
+# Files this machine keeps as they are, never saved: none on macOS.
+platform_machine_files() { :; }
+
+# After a restore: nothing to adapt on macOS (the saved files are macOS ones).
+platform_after_restore() { :; }
+
 platform_brew_paths() { echo "/opt/homebrew/bin/brew /usr/local/bin/brew"; }
 
 platform_herdr_supported() { [ "$(platform_arch)" = arm64 ]; }

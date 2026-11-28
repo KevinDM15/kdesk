@@ -2,6 +2,11 @@
 
 platform_label() { echo "Linux"; }
 
+# keys.json is rewritten for Linux after a restore, so saves keep the saved (macOS) version.
+platform_machine_files() { echo "$KDESK_KEYS_PATH"; }
+
+platform_after_restore() { keys_for_linux; }
+
 platform_brew_paths() { echo "/home/linuxbrew/.linuxbrew/bin/brew $HOME/.linuxbrew/bin/brew"; }
 
 platform_herdr_supported() {

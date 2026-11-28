@@ -155,8 +155,13 @@ over the whole history (`.github/workflows/ci.yml`), a second filter with its ow
 | Platform | State |
 |---|---|
 | macOS, Apple silicon | supported |
-| Linux, x86_64 and arm64 | installer and mods adapted, not yet tried on a real desktop; `keys.json` uses `cmd-` bindings (the Super key) |
+| Linux, x86_64 and arm64 | installer and mods adapted, tested on GitHub's Linux; not yet tried on a real desktop |
 | WSL | experimental: it installs the Linux app inside WSL, which Herdr does not document |
+
+On Linux, `kdesk restore` rewrites the Herdr shortcuts: Cmd (the Super key there, which
+desktops such as GNOME take for themselves) becomes Ctrl+Shift, or Ctrl+Alt+Shift where
+that is taken; it names any shortcut that had to stay on Super. That `keys.json` belongs to
+the Linux machine: saves keep the macOS one, so change shortcuts on macOS.
 
 Packages come from Homebrew everywhere. On Linux, the prerequisites are installed
 with `apt-get`; on other distributions the installer says what to install.

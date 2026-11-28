@@ -22,7 +22,7 @@ esac
 unset GIT_DIR GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_NAMESPACE
 [ "$command_name" = guard ] || unset GIT_INDEX_FILE
 
-for lib in ui tmp manifest platform repo backup secrets notes remote; do
+for lib in ui tmp manifest platform repo backup secrets notes keys remote; do
   . "$KDESK_ROOT/lib/$lib.sh" || exit 1
 done
 manifest_load || exit 1

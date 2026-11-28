@@ -9,6 +9,7 @@ cmd_status() {
     path="${entry:3}"
     case "$path" in */) continue ;; esac
     manifest_allows "$path" || continue
+    keys_machine_file "$path" && continue
     case "${entry:0:2}" in
       '??' | A?) state="new" ;;
       D? | ?D) state="deleted" ;;

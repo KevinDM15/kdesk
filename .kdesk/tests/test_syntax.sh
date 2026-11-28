@@ -1,5 +1,5 @@
 shell_files() {
-  find "$KDESK_SRC/bin" "$KDESK_SRC/lib" "$KDESK_SRC/tests" -type f ! -name '*.awk'
+  find "$KDESK_SRC/bin" "$KDESK_SRC/lib" "$KDESK_SRC/tests" -type f ! -name '*.awk' ! -name '*.jq'
   echo "$KDESK_SRC/install.sh"
 }
 

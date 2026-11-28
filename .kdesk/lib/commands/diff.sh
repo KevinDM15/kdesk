@@ -18,7 +18,7 @@ diff_prepare_index() {
     "${MANIFEST_TRACKED[@]}" >"$KDESK_TMP/untracked" || return 1
   while IFS= read -r -d '' path; do
     case "$path" in */) continue ;; esac
-    manifest_allows "$path" && printf '%s\0' "$path"
+    manifest_allows "$path" && ! keys_machine_file "$path" && printf '%s\0' "$path"
   done <"$KDESK_TMP/untracked" >"$KDESK_TMP/new"
   [ -s "$KDESK_TMP/new" ] || return 0
   repo_git --literal-pathspecs add --intent-to-add \
@@ -30,7 +30,7 @@ diff_print() {
   diff_prepare_index || return 1
   repo_git diff --name-only -z --no-renames >"$KDESK_TMP/changed" || return 1
   while IFS= read -r -d '' path; do
-    manifest_allows "$path" && changed[${#changed[@]}]="$path"
+    manifest_allows "$path" && ! keys_machine_file "$path" && changed[${#changed[@]}]="$path"
   done <"$KDESK_TMP/changed"
   [ ${#changed[@]} -gt 0 ] || return 0
   repo_git --literal-pathspecs diff --color="$color" --no-renames -- "${changed[@]}"

@@ -83,6 +83,7 @@ cmd_restore() {
   done <"$KDESK_TMP/tree"
   ui_info "Restored $RESTORE_WRITTEN files, $RESTORE_SAME already up to date."
   [ $failed = 0 ] && repo_mark_restored
+  platform_after_restore
   notes_merge || failed=1
   [ -n "$KDESK_BACKUP_DIR" ] && ui_info "Previous files were copied to $KDESK_BACKUP_DIR"
   repo_git update-index -q --refresh >/dev/null 2>&1

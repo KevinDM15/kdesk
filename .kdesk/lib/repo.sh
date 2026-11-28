@@ -182,6 +182,23 @@ repo_present_files() {
     done
 }
 
+# Files this platform rewrites (platform_machine_files) keep their saved version in the index.
+repo_keep_machine_files() {
+  local path entry mode sha
+  for path in $(platform_machine_files); do
+    entry="$(repo_git ls-tree HEAD -- "$path" 2>/dev/null)"
+    if [ -z "$entry" ]; then                   # never saved: this machine's copy is not saved either
+      repo_git update-index --force-remove -- "$path" || return 1
+      continue
+    fi
+    mode="${entry%% *}"
+    sha="${entry#* * }"
+    sha="${sha%%$'\t'*}"
+    # --add: the staging step drops entries missing on disk, and this one must stay as saved.
+    repo_git update-index --add --cacheinfo "$mode,$sha,$path" || return 1
+  done
+}
+
 repo_reset_index() {
   if repo_has_commits; then
     repo_git reset -q
@@ -204,7 +221,8 @@ repo_stage_manifest() {
   done <"$KDESK_TMP/tracked" >"$KDESK_TMP/remove"
   repo_git update-index --force-remove -z --stdin <"$KDESK_TMP/remove" || return 1
   repo_present_files >"$KDESK_TMP/present" || return 1
-  repo_git update-index --add --replace -z --stdin <"$KDESK_TMP/present"
+  repo_git update-index --add --replace -z --stdin <"$KDESK_TMP/present" || return 1
+  repo_keep_machine_files
 }
 
 repo_has_staged_changes() {
