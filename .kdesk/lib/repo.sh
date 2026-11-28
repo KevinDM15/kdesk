@@ -1,0 +1,246 @@
+# All git access: a bare repository at ~/.kdesk.git whose work tree is HOME.
+
+KDESK_GIT_DIR="$HOME/.kdesk.git"
+
+repo_git() {
+  git -C "$HOME" --git-dir="$KDESK_GIT_DIR" --work-tree="$HOME" \
+    -c core.quotePath=false -c core.excludesFile=/dev/null "$@"
+}
+
+repo_exists() { [ -f "$KDESK_GIT_DIR/HEAD" ]; }
+
+repo_require() {
+  repo_exists && return 0
+  ui_error "there is no repository at $KDESK_GIT_DIR yet (run: kdesk init)"
+  exit 1
+}
+
+repo_has_commits() { repo_git rev-parse -q --verify HEAD >/dev/null 2>&1; }
+
+# The marker says HOME holds the repository's files, so saving cannot record a
+# freshly cloned machine as "everything was deleted".
+repo_is_restored() { [ -f "$KDESK_GIT_DIR/kdesk-restored" ]; }
+repo_mark_restored() { : >"$KDESK_GIT_DIR/kdesk-restored"; }
+
+repo_create() {
+  git init -q --bare "$KDESK_GIT_DIR" || return 1
+  git --git-dir="$KDESK_GIT_DIR" symbolic-ref HEAD refs/heads/main || return 1
+  repo_mark_restored
+}
+
+# Local settings, ignore rules and the pre-commit guard. Safe to repeat.
+repo_configure() {
+  repo_git config status.showUntrackedFiles no &&
+    repo_git config core.hooksPath "$KDESK_GIT_DIR/hooks" &&
+    repo_git config core.autocrlf false &&
+    repo_git config core.excludesFile /dev/null || return 1
+  if repo_git config remote.origin.url >/dev/null; then
+    repo_git config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || return 1
+  fi
+  mkdir -p "$KDESK_GIT_DIR/info" "$KDESK_GIT_DIR/hooks" || return 1
+  manifest_git_exclude >"$KDESK_GIT_DIR/info/exclude" || return 1
+  repo_install_hook pre-commit "" && repo_install_hook pre-push " push"
+}
+
+# repo_install_hook <git hook name> <guard argument>
+repo_install_hook() {
+  cat >"$KDESK_GIT_DIR/hooks/$1" <<HOOK || return 1
+#!/bin/bash
+# Installed by kdesk: blocks secrets and files outside the manifest.
+guard="\$HOME/.kdesk/bin/kdesk"
+if [ ! -f "\$guard" ]; then
+  echo "kdesk: \$guard is missing, blocked" >&2
+  exit 1
+fi
+exec /bin/bash "\$guard" guard$2
+HOOK
+  chmod +x "$KDESK_GIT_DIR/hooks/$1"
+}
+
+# Follows a relative link target without leaving HOME or crossing another link;
+# succeeds when it lands on a path the manifest allows.
+repo_target_tracked() {
+  local dir="${1%/*}" rest="$2" part
+  [ "$dir" = "$1" ] && dir=""
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+    case "$part" in
+      "" | .) ;;
+      ..)
+        [ -n "$dir" ] || return 1
+        case "$dir" in
+          */*) dir="${dir%/*}" ;;
+          *) dir="" ;;
+        esac
+        ;;
+      *)
+        dir="${dir:+$dir/}$part"
+        [ -n "$rest" ] && [ -L "$HOME/$dir" ] && return 1
+        ;;
+    esac
+  done
+  manifest_allows "$dir"
+}
+
+# Reports a link kdesk cannot back up faithfully. The only links it stores are
+# relative links to a tracked file. Links in excluded places do not matter.
+repo_check_link() {
+  local path="$1" target problem=""
+  if [ -d "$HOME/$path" ]; then
+    manifest_allows "$path/x" || return 0
+    problem="is a link to a directory"
+  else
+    manifest_allows "$path" || return 0
+    target="$(readlink "$HOME/$path")"
+    case "$target" in
+      /*) problem="is an absolute link" ;;
+      *)
+        if ! repo_target_tracked "$path" "$target"; then
+          problem="is a link that leaves the tracked files"
+        elif [ ! -f "$HOME/$path" ]; then
+          problem="is a link to a missing file"
+        fi
+        ;;
+    esac
+  fi
+  [ -z "$problem" ] && return 0
+  ui_error "$HOME/$path $problem, which kdesk cannot back up"
+  return 1
+}
+
+# Fails, naming each case, when something under a tracked path would be lost or
+# recorded wrongly: an unsupported link or a folder that cannot be read.
+repo_check_links() {
+  local entry prefix rest part path bad=0
+  tmp_init || return 1
+  for entry in "${MANIFEST_TRACKED[@]}"; do
+    prefix="$HOME"
+    rest="$entry"
+    while [ -n "$rest" ]; do
+      part="${rest%%/*}"
+      if [ "$part" = "$rest" ]; then rest=""; else rest="${rest#*/}"; fi
+      prefix="$prefix/$part"
+      if [ -d "$prefix" ] && { [ ! -r "$prefix" ] || [ ! -x "$prefix" ]; }; then
+        ui_error "cannot read $prefix"
+        return 1
+      fi
+      if [ -n "$rest" ] && [ -L "$prefix" ] && [ -d "$prefix" ]; then
+        ui_error "$prefix is a link to a directory, which kdesk cannot back up"
+        return 1
+      fi
+    done
+    if [ -L "$HOME/$entry" ]; then
+      repo_check_link "$entry" || bad=1
+    elif [ -d "$HOME/$entry" ]; then
+      if ! find "$HOME/$entry" -type l -print0 >"$KDESK_TMP/links" 2>"$KDESK_TMP/unreadable"; then
+        ui_error "cannot read everything under $HOME/$entry:"
+        cat "$KDESK_TMP/unreadable" >&2
+        bad=1
+      fi
+      while IFS= read -r -d '' path; do
+        repo_check_link "${path#"$HOME/"}" || bad=1
+      done <"$KDESK_TMP/links"
+    fi
+  done
+  return $bad
+}
+
+# True when a parent folder of the path is a link, so the path is not really
+# part of HOME as git sees it.
+repo_behind_link() {
+  local dir="$1"
+  while [ "${dir%/*}" != "$dir" ]; do
+    dir="${dir%/*}"
+    [ -L "$HOME/$dir" ] && return 0
+  done
+  return 1
+}
+
+# True when git can store the path: a file or link reached without links.
+repo_on_disk() {
+  { [ -L "$HOME/$1" ] || [ -f "$HOME/$1" ]; } && ! repo_behind_link "$1"
+}
+
+# NUL-separated files on disk that the manifest allows (tracked or new).
+repo_present_files() {
+  local path
+  repo_git --literal-pathspecs ls-files -z --cached --others --exclude-standard -- \
+    "${MANIFEST_TRACKED[@]}" |
+    while IFS= read -r -d '' path; do
+      case "$path" in
+        */)
+          manifest_allows "${path%/}" &&
+            ui_warn "nested git repository, not backed up: ${path%/}"
+          continue
+          ;;
+      esac
+      manifest_allows "$path" || continue
+      if repo_on_disk "$path"; then
+        printf '%s\0' "$path"
+      fi
+    done
+}
+
+repo_reset_index() {
+  if repo_has_commits; then
+    repo_git reset -q
+  else
+    repo_git read-tree --empty
+  fi
+}
+
+# Makes the index mirror exactly what the manifest allows in HOME. Anything
+# staged by hand is discarded first.
+repo_stage_manifest() {
+  local path
+  repo_reset_index || return 1
+  tmp_init || return 1
+  repo_git ls-files -z --cached >"$KDESK_TMP/tracked" || return 1
+  while IFS= read -r -d '' path; do
+    if ! manifest_allows "$path" || ! repo_on_disk "$path"; then
+      printf '%s\0' "$path"
+    fi
+  done <"$KDESK_TMP/tracked" >"$KDESK_TMP/remove"
+  repo_git update-index --force-remove -z --stdin <"$KDESK_TMP/remove" || return 1
+  repo_present_files >"$KDESK_TMP/present" || return 1
+  repo_git update-index --add --replace -z --stdin <"$KDESK_TMP/present"
+}
+
+repo_has_staged_changes() {
+  if repo_has_commits; then
+    ! repo_git diff --cached --quiet
+  else
+    [ -n "$(repo_git ls-files --cached)" ]
+  fi
+}
+
+# The remote to push to, or nothing.
+repo_remote() {
+  local remotes
+  remotes="$(repo_git remote)"
+  if printf '%s\n' "$remotes" | grep -qx origin; then
+    echo origin
+  else
+    printf '%s\n' "$remotes" | head -n 1
+  fi
+}
+
+# Remote URL without any embedded user or token.
+repo_remote_url() {
+  repo_git remote get-url "$1" | sed -E 's#(://)[^/@]*@#\1#'
+}
+
+repo_is_pushed() {
+  local branch
+  branch="$(repo_git symbolic-ref --short HEAD)" || return 1
+  [ "$(repo_git rev-parse HEAD)" = "$(repo_git rev-parse -q --verify "refs/remotes/$1/$branch")" ]
+}
+
+# The commits and files the remote does not have yet, as far as git knows.
+repo_outgoing() {
+  repo_git log --reverse --no-renames --name-status --format='commit %h %s' HEAD --not --remotes="$1"
+}
+
+# The pre-push hook scans what is sent.
+repo_push() { repo_git push -u "$1" HEAD; }

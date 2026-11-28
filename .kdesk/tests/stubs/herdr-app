@@ -1,0 +1,7 @@
+#!/bin/bash
+echo "herdr-app $*" >>"$KDESK_STUB_LOG"
+case "$1" in
+  status) exit "${STUB_HERDR_STATUS:-1}" ;;
+  check) case "$2" in *broken*) echo "TypeError: broken mod"; exit 1 ;; esac ;;
+esac
+exit 0

@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "sudo $*" >>"$KDESK_STUB_LOG"
+exit 0

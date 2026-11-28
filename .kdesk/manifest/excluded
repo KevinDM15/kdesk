@@ -1,0 +1,70 @@
+# Never tracked. A subset of gitignore syntax:
+#   /path      anchored at HOME; matches the path and everything under it
+#   name/      any directory with this name
+#   name       any file or directory with this name
+
+# kdesk's own private files: notes copied by older versions, the work log
+/.kdesk/notes
+/.kdesk/odd
+
+# Herdr state and files Herdr writes
+/.config/herdr-app/shared.json
+/.config/herdr-app/view.json
+/.config/herdr-app/window.json
+/.config/herdr-app/windows.json
+/.config/herdr-app/seen.json
+/.config/herdr-app/installed.json
+/.config/herdr-app/frame
+/.config/herdr-app/icons
+/.config/herdr-app/update-notes*
+/.config/herdr-app/layouts/.state
+
+# Layouts shipped by Herdr
+/.config/herdr-app/layouts/main.*
+/.config/herdr-app/layouts/terminals.*
+/.config/herdr-app/layouts/win98.*
+
+# Mods shipped by Herdr, and throwaway mods
+/.config/herdr-app/mods/agents
+/.config/herdr-app/mods/changes
+/.config/herdr-app/mods/confirm
+/.config/herdr-app/mods/files
+/.config/herdr-app/mods/help
+/.config/herdr-app/mods/machine-add
+/.config/herdr-app/mods/menu
+/.config/herdr-app/mods/new-menu
+/.config/herdr-app/mods/pane
+/.config/herdr-app/mods/peek
+/.config/herdr-app/mods/picker
+/.config/herdr-app/mods/prompt
+/.config/herdr-app/mods/spaces
+/.config/herdr-app/mods/tabs
+/.config/herdr-app/mods/terminals-bar
+/.config/herdr-app/mods/terminals-pane
+/.config/herdr-app/mods/toast
+/.config/herdr-app/mods/win98
+/.config/herdr-app/mods/workspace-chrome
+/.config/herdr-app/mods/workspace-status
+/.config/herdr-app/mods/worktree
+/.config/herdr-app/mods/zz-*
+/.config/herdr-app/mods/tmp-*
+
+/.config/nvim/spell
+
+# Generated files, caches, leftovers
+data/
+.cache
+.mod-manager-cache
+node_modules
+__pycache__
+.DS_Store
+*.bak*
+*.reset-*
+*.old-*
+*.corrupt-*
+*.error
+*.sock
+*.log
+*.d.ts
+jsconfig.json
+AGENTS.md

@@ -1,0 +1,178 @@
+#!/bin/bash
+# Bootstrap kdesk on a new machine. This file works on its own:
+#
+#   bash install.sh <repository-url>        (or: KDESK_REPO_URL=<url> bash install.sh)
+#
+# It installs what is needed to run kdesk (build prerequisites, Homebrew, git,
+# gum), clones the bare repository into ~/.kdesk.git and runs `kdesk install`.
+# It runs before the repository exists, so it carries its own copy of the two
+# values below; a test keeps them equal to manifest/packages.
+
+set -o pipefail
+
+APT_PACKAGES="build-essential procps curl file git lsof playerctl xdg-utils"
+BREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+
+BOOT_TMP=""
+
+say() { printf '%s\n' "$*"; }
+
+die() {
+  printf 'error: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+usage() { say "usage: bash install.sh <repository-url>   (or set KDESK_REPO_URL)"; }
+
+confirm() {
+  local answer
+  if [ "${KDESK_INTERACTIVE:-0}" != 1 ] && { [ ! -t 0 ] || [ ! -t 1 ]; }; then
+    say "$1 -> no (not an interactive terminal)"
+    return 1
+  fi
+  printf '%s [y/N] ' "$1"
+  read -r answer || return 1
+  case "$answer" in
+    y | Y | yes | YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+make_tmp() {
+  [ -n "$BOOT_TMP" ] && return 0
+  BOOT_TMP="$(mktemp -d "${TMPDIR:-/tmp}/kdesk-boot.XXXXXX")" || die "cannot create a temporary directory"
+  trap 'rm -rf "${BOOT_TMP:?}"' EXIT
+}
+
+is_macos() {
+  case "${KDESK_PLATFORM:-}" in
+    macos) return 0 ;;
+    linux | wsl) return 1 ;;
+    *) [ "$(uname -s)" = Darwin ] ;;
+  esac
+}
+
+install_prerequisites() {
+  local item missing=0
+  if is_macos; then
+    xcode-select -p >/dev/null 2>&1 && return 0
+    confirm "Open the Command Line Tools installer (xcode-select --install)?" ||
+      die "the Command Line Tools are required"
+    xcode-select --install
+    die "finish the Command Line Tools dialog, then run this again"
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    for item in $APT_PACKAGES; do
+      dpkg-query -W -f='${Status}' "$item" 2>/dev/null | grep -q 'install ok installed' || missing=1
+    done
+    [ $missing = 0 ] && return 0
+    say "This needs administrator rights: sudo apt-get install -y $APT_PACKAGES"
+    confirm "Run it with sudo?" || die "the prerequisites are required"
+    sudo apt-get update && sudo apt-get install -y $APT_PACKAGES || die "apt-get failed"
+    return 0
+  fi
+  for item in gcc make ps curl file git lsof playerctl xdg-open; do
+    command -v "$item" >/dev/null 2>&1 || missing=1
+  done
+  [ $missing = 0 ] ||
+    die "install these with your package manager and run this again: a C compiler and make, procps (ps), curl, file, git, lsof, playerctl, xdg-utils"
+}
+
+load_brew() {
+  local candidate
+  command -v brew >/dev/null 2>&1 && return 0
+  for candidate in ${KDESK_BREW_PATHS-/opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew}; do
+    if [ -x "$candidate" ]; then
+      eval "$("$candidate" shellenv)"
+      return 0
+    fi
+  done
+  return 1
+}
+
+install_homebrew() {
+  load_brew && return 0
+  say "Homebrew is missing. Remote install script: $BREW_INSTALL_URL"
+  confirm "Download it and run it with bash?" || die "Homebrew is required"
+  make_tmp
+  curl -fsSL "$BREW_INSTALL_URL" -o "$BOOT_TMP/homebrew.sh" || die "download failed: $BREW_INSTALL_URL"
+  bash "$BOOT_TMP/homebrew.sh" || die "the Homebrew installer failed"
+  load_brew || die "Homebrew was installed but brew was not found"
+}
+
+install_basics() {
+  local name
+  for name in git gum; do
+    command -v "$name" >/dev/null 2>&1 && continue
+    if confirm "Install $name with Homebrew?"; then
+      brew install "$name" || die "could not install $name"
+    elif [ "$name" = git ]; then
+      die "git is required"
+    fi
+    # Without gum the installer asks in plain text.
+  done
+}
+
+clone_repository() {
+  local url="$1" git_dir="$HOME/.kdesk.git"
+  if [ -f "$git_dir/HEAD" ]; then
+    say "Using the repository already in $git_dir"
+    return 0
+  fi
+  git clone --bare "$url" "$git_dir" && return 0
+  say "For a private GitHub repository, sign in first and run this again:"
+  say "  brew install gh && gh auth login && gh auth setup-git"
+  die "could not clone $url"
+}
+
+# The installer runs from a temporary copy of the tooling: HOME is only written
+# by the restore step, which backs up whatever it replaces.
+run_installer() {
+  local status
+  make_tmp
+  git --git-dir="$HOME/.kdesk.git" archive HEAD .kdesk | tar -x -C "$BOOT_TMP" ||
+    die "the repository does not contain .kdesk"
+  /bin/bash "$BOOT_TMP/.kdesk/bin/kdesk" install
+  status=$?
+  if [ -f "$HOME/.kdesk/bin/kdesk" ]; then
+    say 'Add kdesk to your shell profile: export PATH="$HOME/.kdesk/bin:$PATH"'
+  else
+    say "Your files were not restored. Run this again when you are ready."
+  fi
+  return $status
+}
+
+main() {
+  local url="${KDESK_REPO_URL:-}"
+  case "${1:-}" in
+    -h | --help)
+      usage
+      return 0
+      ;;
+    -*)
+      usage >&2
+      die "unknown option $1" 2
+      ;;
+  esac
+  if [ $# -gt 1 ]; then
+    usage >&2
+    die "too many arguments" 2
+  fi
+  url="${1:-$url}"
+  if [ -z "$url" ] && [ ! -f "$HOME/.kdesk.git/HEAD" ]; then
+    usage >&2
+    die "no repository URL was given" 2
+  fi
+  install_prerequisites
+  install_homebrew
+  install_basics
+  clone_repository "$url"
+  run_installer
+}
+
+# When piped into bash, answers must come from the terminal, not from the script.
+if [ -z "${BASH_SOURCE[0]:-}" ] && [ ! -t 0 ] && (: </dev/tty) 2>/dev/null; then
+  main "$@" </dev/tty
+else
+  main "$@"
+fi

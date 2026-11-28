@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "xcode-select $*" >>"$KDESK_STUB_LOG"
+exit "${STUB_XCODE_EXIT:-0}"

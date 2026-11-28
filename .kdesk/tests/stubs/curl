@@ -1,0 +1,10 @@
+#!/bin/bash
+# Never touches the network: writes a harmless script to the -o target.
+echo "curl $*" >>"$KDESK_STUB_LOG"
+out=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = -o ]; then out="$2"; shift; fi
+  shift
+done
+[ -n "$out" ] && printf 'echo "remote-script-ran" >>"$KDESK_STUB_LOG"\n' >"$out"
+exit "${STUB_CURL_EXIT:-0}"

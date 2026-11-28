@@ -1,0 +1,15 @@
+# Paths (relative to HOME) that kdesk backs up. A directory includes everything
+# under it that `excluded` and `forbidden` do not reject.
+.config/herdr-app/mods
+.config/herdr-app/layouts
+.config/herdr-app/themes
+.config/herdr-app/backgrounds
+.config/herdr-app/tools
+.config/herdr-app/keys.json
+.config/herdr-app/settings.json
+.config/herdr-app/programs.json
+.config/nvim
+.kdesk
+.github/README.md
+.github/LICENSE
+.github/THIRD_PARTY_NOTICES.md

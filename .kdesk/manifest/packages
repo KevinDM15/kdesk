@@ -1,0 +1,37 @@
+# Everything the installer installs.
+
+# apt-get <package>: Linux and WSL prerequisites (for Homebrew, and the programs the panels call)
+apt build-essential
+apt procps
+apt curl
+apt file
+apt git
+apt lsof
+apt playerctl
+apt xdg-utils
+
+# tool <homebrew formula> <command it provides>
+tool neovim nvim
+tool lazygit lazygit
+tool gh gh
+tool ripgrep rg
+tool fd fd
+tool fzf fzf
+tool imagemagick magick
+tool git git
+tool gum gum
+tool jq jq
+
+# Caskaydia Mono Nerd Font: Homebrew cask on macOS, release archive on Linux
+font-cask font-caskaydia-mono-nerd-font
+font-url https://github.com/ryanoasis/nerd-fonts/releases/latest/download/CascadiaMono.tar.xz
+
+# docker-cask <homebrew cask>: Docker on macOS
+docker-cask orbstack
+
+# script <name> <interpreter> <url>: remote install scripts, each one confirmed
+script homebrew bash https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+script herdr-app sh https://releases.herdr.dev/app/install.sh
+script herdr-core sh https://releases.herdr.dev/core/install.sh
+script claude-code bash https://claude.ai/install.sh
+script docker sh https://get.docker.com

@@ -1,0 +1,4 @@
+#!/bin/bash
+echo "dpkg-query $*" >>"$KDESK_STUB_LOG"
+[ "${STUB_DPKG_EXIT:-0}" = 0 ] && echo "install ok installed"
+exit "${STUB_DPKG_EXIT:-0}"

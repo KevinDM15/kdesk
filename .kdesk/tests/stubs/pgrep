@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "pgrep $*" >>"$KDESK_STUB_LOG"
+exit "${STUB_PGREP_EXIT:-1}"

@@ -1,0 +1,11 @@
+#!/bin/bash
+echo "brew $*" >>"$KDESK_STUB_LOG"
+case "$1" in
+  list) exit "${STUB_BREW_LIST:-1}" ;;
+  install)
+    for arg in "$@"; do
+      [ -n "${STUB_BREW_FAIL:-}" ] && [ "$arg" = "$STUB_BREW_FAIL" ] && exit 1
+    done
+    ;;
+esac
+exit 0

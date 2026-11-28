@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "hc $*" >>"$KDESK_STUB_LOG"
+exit 0
