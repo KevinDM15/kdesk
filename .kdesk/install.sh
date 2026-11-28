@@ -2,6 +2,7 @@
 # Bootstrap kdesk on a new machine. This file works on its own:
 #
 #   bash install.sh <repository-url>        (or: KDESK_REPO_URL=<url> bash install.sh)
+#   curl -fsSL <raw url of this file> | bash -s <repository-url>
 #
 # It installs what is needed to run kdesk (build prerequisites, Homebrew, git,
 # gum), clones the bare repository into ~/.kdesk.git and runs `kdesk install`.

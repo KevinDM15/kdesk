@@ -29,21 +29,25 @@ not show.
 
 ## Install on a new machine
 
-1. Download [`.kdesk/install.sh`](../.kdesk/install.sh) (for a private repository,
-   use the download button on GitHub while signed in).
-2. Run it with your repository's URL:
+1. Run the installer with your repository's URL (your fork, or this repository to get
+   this setup as it is):
 
    ```sh
-   bash install.sh https://github.com/<you>/<your-repo>.git
+   curl -fsSL https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.sh | bash -s https://github.com/<you>/<your-repo>.git
    ```
+
+   It asks before every installation, reading your answers from the terminal. To read
+   it first, download [`.kdesk/install.sh`](../.kdesk/install.sh) and run
+   `bash install.sh <url>`. For a private repository, download it from GitHub while
+   signed in.
 
    A private repository needs credentials to clone. If it fails, run
    `brew install gh && gh auth login && gh auth setup-git`, sign in with the account
    that owns the repository, and try again.
-3. Follow the steps: prerequisites, Homebrew, Herdr app and core, command line
+2. Follow the steps: prerequisites, Homebrew, Herdr app and core, command line
    tools, Caskaydia Mono Nerd Font, optional extras (Claude Code, Docker), restore
    and a `herdr-app check` of your mods.
-4. Add kdesk to your shell profile: `export PATH="$HOME/.kdesk/bin:$PATH"`.
+3. Add kdesk to your shell profile: `export PATH="$HOME/.kdesk/bin:$PATH"`.
 
 If you copied your notes folder over (see [Notes](#notes)), quit Herdr before
 restoring so they can be merged. If it was open, quit it and run `kdesk restore`.

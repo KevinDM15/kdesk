@@ -332,3 +332,16 @@ test_declining_restore_still_installs_the_hook() {
   assert_eq "$(kgit config status.showUntrackedFiles)" no
   assert_missing "$HOME/.config/nvim/init.lua"
 }
+
+test_bootstrap_piped_into_bash_takes_the_url_and_asks_before_installing() {
+  saved_machine
+  new_home "$SANDBOX/piped mac"
+  everything_installed
+  # What `curl -fsSL .../install.sh | bash -s <url>` does: the script arrives on stdin.
+  run /bin/bash -c 'cat "$1" | /bin/bash -s "$2"' _ "$KDESK_SRC/install.sh" "$SANDBOX/remote.git"
+  assert_exists "$HOME/.kdesk.git/HEAD"
+  assert_contains "$OUT" "Your files were not restored"
+  assert_missing "$HOME/.config/nvim/init.lua"
+  assert_not_contains "$(stub_log)" "curl " "no terminal means no"
+  assert_not_contains "$OUT" "syntax error"
+}

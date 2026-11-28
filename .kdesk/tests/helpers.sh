@@ -6,6 +6,26 @@ fail() {
 }
 
 # A fake HOME (with a space in its path), stub commands and a tool-free PATH.
+# Commands the tests decide about: present only as stubs (or removed with `without`), never the real ones a
+# machine happens to have (a CI runner ships docker, gh, fzf...).
+CONTROLLED=" claude docker orbctl gum brew nvim lazygit gh rg fd fzf magick convert herdr-app herdr-core playerctl "
+
+# /bin and /usr/bin without the controlled commands, as one folder of links, made once per test run.
+system_bin() {
+  local dir="$KDESK_TEST_ROOT/system-bin" file name
+  if [ ! -d "$dir" ]; then
+    mkdir -p "$dir.tmp"
+    for name in "$KDESK_SRC"/tests/stubs/*; do CONTROLLED="$CONTROLLED${name##*/} "; done
+    for file in /bin/* /usr/bin/*; do
+      name="${file##*/}"
+      case "$CONTROLLED" in *" $name "*) continue ;; esac
+      [ -e "$dir.tmp/$name" ] || ln -s "$file" "$dir.tmp/$name"
+    done
+    mv "$dir.tmp" "$dir"
+  fi
+  printf '%s' "$dir"
+}
+
 setup_sandbox() {
   SANDBOX="$(mktemp -d "$KDESK_TEST_ROOT/case.XXXXXX")" || fail "mktemp"
   export SANDBOX
@@ -19,7 +39,7 @@ setup_sandbox() {
   for stub in "$KDESK_SRC"/tests/stubs/*; do
     ln -s "$stub" "$STUB_BIN/$(basename "$stub")"
   done
-  export PATH="$STUB_BIN:/usr/bin:/bin"
+  export PATH="$STUB_BIN:$(system_bin)"
   export KDESK_STUB_LOG="$SANDBOX/stubs.log"
   : >"$KDESK_STUB_LOG"
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE XDG_CONFIG_HOME XDG_DATA_HOME KDESK_INTERACTIVE
