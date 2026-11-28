@@ -5,6 +5,9 @@ platform_label() { echo "macOS"; }
 # Files this machine keeps as they are, never saved: none on macOS.
 platform_machine_files() { :; }
 
+# A Herdr this setup does not reach (WSL: the Windows one); none on macOS.
+platform_herdr_elsewhere() { :; }
+
 # After a restore: nothing to adapt on macOS (the saved files are macOS ones).
 platform_after_restore() { :; }
 

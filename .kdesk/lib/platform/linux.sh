@@ -7,6 +7,9 @@ platform_machine_files() { echo "$KDESK_KEYS_PATH"; }
 
 platform_after_restore() { keys_for_linux; }
 
+# A Herdr this setup does not reach: none on Linux (WSL overrides this).
+platform_herdr_elsewhere() { :; }
+
 platform_brew_paths() { echo "/home/linuxbrew/.linuxbrew/bin/brew $HOME/.linuxbrew/bin/brew"; }
 
 platform_herdr_supported() {

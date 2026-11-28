@@ -145,7 +145,7 @@ over the whole history (`.github/workflows/ci.yml`), a second filter with its ow
 |---|---|
 | macOS, Apple silicon | supported |
 | Linux, x86_64 and arm64 | installer and mods adapted, tested on GitHub's Linux; not yet tried on a real desktop |
-| WSL | experimental: it installs the Linux app inside WSL, which Herdr does not document |
+| WSL | experimental: it installs the Linux app inside WSL, which Herdr does not document. If Herdr is installed on Windows, the installer says so and asks first: this setup does not reach the Windows app |
 
 On Linux, `kdesk restore` rewrites the Herdr shortcuts: Cmd (the Super key there, which
 desktops such as GNOME take for themselves) becomes Ctrl+Shift, or Ctrl+Alt+Shift where

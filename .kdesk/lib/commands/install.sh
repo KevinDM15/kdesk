@@ -13,7 +13,7 @@ install_summary_line() {
 }
 
 cmd_install() {
-  local arg dry_run=0 file title total number=0 stopped=0 status steps
+  local arg dry_run=0 file title total number=0 stopped=0 status steps elsewhere
   local finished=() skipped=() failed=() pending=()
   for arg in "$@"; do
     case "$arg" in
@@ -29,6 +29,11 @@ cmd_install() {
   total=${#steps[@]}
   ui_title "kdesk installer on $(platform_label)"
   [ $dry_run = 1 ] && ui_info "Dry run: nothing will be changed."
+  elsewhere="$(platform_herdr_elsewhere)"
+  if [ -n "$elsewhere" ]; then
+    ui_warn "Herdr is installed on Windows: $elsewhere"
+    ui_warn "This setup goes to a Herdr inside WSL, not to the Windows one: Windows' Herdr keeps its own settings, and these mods use Linux commands."
+  fi
 
   for file in "${steps[@]}"; do
     number=$((number + 1))
