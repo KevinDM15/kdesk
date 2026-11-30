@@ -32,12 +32,15 @@ stayed on your computer, nothing fails, and the top bar shows "saved locally".
    curl -fsSL https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.sh | bash
    ```
 
-   It asks before every installation, reading your answers from the terminal. To read
+   Nothing is installed until you confirm the checklist, read from the terminal. To read
    it first, download [`.kdesk/install.sh`](../.kdesk/install.sh) and run
    `bash install.sh`.
-2. Follow the steps: prerequisites, Homebrew, Herdr app and core, command line
-   tools, Caskaydia Mono Nerd Font, optional extras (Claude Code, Docker), restore
-   and a `herdr-app check` of your mods.
+2. Pick what to install: it starts with a checklist of everything missing, all
+   ticked (prerequisites, Homebrew, Herdr app and core, command line tools,
+   Caskaydia Mono Nerd Font, Claude Code, Docker, restoring your files). Enter
+   installs the ticked ones in one go, showing each official install script's URL;
+   untick what you do not want, or press q to install nothing. Your mods get a
+   `herdr-app check` at the end.
 3. Open a new terminal: the installer puts kdesk on your PATH in your shell's
    profile (`~/.zshrc`, `~/.bashrc` or fish's `config.fish`), once. With another
    shell it prints the line to add.
@@ -67,7 +70,7 @@ pushed); its **Save** button opens a tab running `kdesk save`.
 | `kdesk diff` | the changes, new files included |
 | `kdesk files` | every file that would be in the repository |
 | `kdesk save "message"` | copy notes locally, check for secrets, show the files, commit, offer to push |
-| `kdesk restore` | put the saved files into `$HOME`, backing up what they replace |
+| `kdesk restore` | bring the saves made on your other machines (forward only: saves made only here are kept), then put the files into `$HOME`, backing up what they replace |
 | `kdesk install` | run the installer |
 | `kdesk help` | usage |
 

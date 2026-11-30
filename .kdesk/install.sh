@@ -116,10 +116,33 @@ install_basics() {
   done
 }
 
+# An existing clone gets the saves made on other machines before kdesk runs from it (an old clone's kdesk may not
+# know how to fetch them): its main moves forward to origin's, only forward. Saves that exist only here are kept.
+update_repository() {
+  local git_dir="$1" remote here there n
+  remote="$(git --git-dir="$git_dir" remote | grep -x origin || git --git-dir="$git_dir" remote | head -n 1)"
+  [ -n "$remote" ] || return 0
+  if ! GIT_TERMINAL_PROMPT=0 git --git-dir="$git_dir" fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main" </dev/null 2>/dev/null; then
+    say "Could not reach $remote: using the saves already on this computer."
+    return 0
+  fi
+  there="$(git --git-dir="$git_dir" rev-parse -q --verify "refs/remotes/$remote/main")" || return 0
+  here="$(git --git-dir="$git_dir" rev-parse -q --verify HEAD)"
+  [ "$here" = "$there" ] && return 0
+  if [ -z "$here" ] || git --git-dir="$git_dir" merge-base --is-ancestor "$here" "$there"; then
+    n="$(git --git-dir="$git_dir" rev-list --count ${here:+"$here.."}"$there")"
+    git --git-dir="$git_dir" update-ref refs/heads/main "$there" ${here:+"$here"} || return 0
+    say "Brought $n new save$([ "$n" = 1 ] || echo s) from $remote."
+  elif ! git --git-dir="$git_dir" merge-base --is-ancestor "$there" "$here"; then
+    say "This computer has saves that are not on $remote, and $remote has others: kept this computer's."
+  fi
+}
+
 clone_repository() {
   local url="$1" git_dir="$HOME/.kdesk.git"
   if [ -f "$git_dir/HEAD" ]; then
     say "Using the repository already in $git_dir"
+    update_repository "$git_dir"
     return 0
   fi
   git clone --bare "$url" "$git_dir" && return 0

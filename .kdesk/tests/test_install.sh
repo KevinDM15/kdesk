@@ -27,7 +27,7 @@ everything_installed() {
 
 # install_answering <answers>: interactive run reading the answers line by line.
 install_answering() {
-  export KDESK_INTERACTIVE=1
+  export KDESK_INTERACTIVE=1 KDESK_CHECKLIST=0   # these tests answer each step's question
   OUT="$(printf "$1" | kd install 2>&1)"
   RC=$?
   unset KDESK_INTERACTIVE

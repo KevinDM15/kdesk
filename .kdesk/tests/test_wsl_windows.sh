@@ -3,7 +3,7 @@
 without() { local name; for name in "$@"; do rm -f "${STUB_BIN:?}/${name:?}"; done; }
 
 install_answering() { # interactive run reading the answers line by line (as in test_install.sh)
-  export KDESK_INTERACTIVE=1
+  export KDESK_INTERACTIVE=1 KDESK_CHECKLIST=0   # these tests answer each step's question
   OUT="$(printf "$1" | kd install 2>&1)"
   RC=$?
   unset KDESK_INTERACTIVE

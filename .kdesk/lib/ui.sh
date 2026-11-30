@@ -24,6 +24,10 @@ ui_error() { printf 'error: %s\n' "$*" >&2; }
 # ui_confirm <question> [yes]: asks; "yes" makes Enter mean yes ([Y/n]). Without a terminal the answer is no.
 ui_confirm() {
   local answer default="${2:-no}"
+  if [ "${KDESK_ASSUME_YES:-0}" = 1 ]; then        # the installer's checklist already said yes
+    ui_info "$1 -> yes (ticked in the checklist)"
+    return 0
+  fi
   if ! ui_interactive; then
     ui_info "$1 -> no (not an interactive terminal)"
     return 1
@@ -56,6 +60,49 @@ ui_choose_multi() {
   ui_info "$header"
   for item in "$@"; do
     ui_confirm "  Install $item?" && UI_CHOICES[${#UI_CHOICES[@]}]="$item"
+  done
+  return 0
+}
+
+# ui_checklist <header> <item>...: every item starts ticked; stores the ticked ones in UI_CHOICES. Fails when the
+# person cancels (q). With gum, its list; without it, a numbered list where numbers tick or untick.
+ui_checklist() {
+  local header="$1" item answer n i picked
+  shift
+  local items=("$@") on=()
+  for item in "${items[@]}"; do on[${#on[@]}]=1; done
+  UI_CHOICES=()
+  if ui_use_gum; then
+    picked="$(gum choose --no-limit --header "$header" --selected="$(IFS=,; printf '%s' "${items[*]}")" "${items[@]}")" || return 1
+    while IFS= read -r item; do
+      [ -n "$item" ] && UI_CHOICES[${#UI_CHOICES[@]}]="$item"
+    done <<<"$picked"
+    return 0
+  fi
+  while :; do
+    ui_info "$header"
+    i=0
+    for item in "${items[@]}"; do
+      if [ "${on[$i]}" = 1 ]; then printf '  %d) [x] %s\n' $((i + 1)) "$item"; else printf '  %d) [ ] %s\n' $((i + 1)) "$item"; fi
+      i=$((i + 1))
+    done
+    printf 'Enter installs the ticked ones; numbers tick or untick them (e.g. 2 4); q installs nothing: '
+    read -r answer || return 1
+    case "$answer" in
+      "" | y | Y | yes) break ;;
+      q | Q | n | N | no) return 1 ;;
+    esac
+    for n in $answer; do
+      case "$n" in *[!0-9]* | "") continue ;; esac
+      [ "$n" -ge 1 ] && [ "$n" -le ${#items[@]} ] || continue
+      i=$((n - 1))
+      if [ "${on[$i]}" = 1 ]; then on[$i]=0; else on[$i]=1; fi
+    done
+  done
+  i=0
+  for item in "${items[@]}"; do
+    [ "${on[$i]}" = 1 ] && UI_CHOICES[${#UI_CHOICES[@]}]="$item"
+    i=$((i + 1))
   done
   return 0
 }

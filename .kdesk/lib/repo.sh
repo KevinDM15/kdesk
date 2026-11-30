@@ -295,3 +295,37 @@ repo_push() {
   esac
   return 1
 }
+
+# The saves made on another machine: fetches the remote's main and moves this machine's main forward to it, only
+# forward. Saves that exist only here are never thrown away (when both sides have their own, this one's are kept and
+# it says so). No remote, or one that cannot be reached: nothing changes and the restore goes on with what is here.
+repo_update_from_remote() {
+  local remote here there n
+  remote="$(repo_remote)"
+  [ -n "$remote" ] || return 0
+  if ! GIT_TERMINAL_PROMPT=0 repo_git fetch -q "$remote" "+refs/heads/main:refs/remotes/$remote/main" </dev/null 2>/dev/null; then
+    ui_warn "could not reach $remote: restoring the saves already on this computer"
+    return 0
+  fi
+  there="$(repo_git rev-parse -q --verify "refs/remotes/$remote/main")" || return 0
+  here="$(repo_git rev-parse -q --verify HEAD)"
+  [ "$here" = "$there" ] && return 0
+  if [ -z "$here" ] || repo_git merge-base --is-ancestor "$here" "$there"; then
+    n="$(repo_git rev-list --count ${here:+"$here.."}"$there")"
+    repo_git update-ref refs/heads/main "$there" ${here:+"$here"} || return 1
+    ui_info "Brought $n new save$([ "$n" = 1 ] || echo s) from $remote."
+  elif ! repo_git merge-base --is-ancestor "$there" "$here"; then
+    ui_warn "This computer has saves that are not on $remote, and $remote has others: kept this computer's. Save with --push here to bring them together."
+  fi
+}
+
+# True when the remote's main has saves this machine does not have (read only: nothing is fetched).
+repo_remote_has_new() {
+  local remote there
+  remote="$(repo_remote)"
+  [ -n "$remote" ] || return 1
+  there="$(GIT_TERMINAL_PROMPT=0 repo_git ls-remote "$remote" refs/heads/main </dev/null 2>/dev/null | cut -f1)"
+  [ -n "$there" ] || return 1
+  [ "$there" != "$(repo_git rev-parse -q --verify HEAD)" ] || return 1
+  ! repo_git merge-base --is-ancestor "$there" HEAD 2>/dev/null
+}

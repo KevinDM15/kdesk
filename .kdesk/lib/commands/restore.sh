@@ -59,6 +59,7 @@ cmd_restore() {
   local entry meta path mode sha failed=0
   ui_no_arguments restore "$@"
   repo_require
+  repo_update_from_remote || return 1
   if ! repo_has_commits; then
     ui_error "the repository has no saved files yet"
     return 1

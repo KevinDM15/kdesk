@@ -3,6 +3,7 @@
 #   step_check  succeeds when there is nothing to do (changes nothing)
 #   step_plan   one line saying what step_run would do (changes nothing)
 #   step_run    0 done, 2 skipped by choice, anything else failed
+#   step_items  (optional) the separate things the step can install, listed in the checklist one by one
 
 install_summary_line() {
   local label="$1"
@@ -12,9 +13,49 @@ install_summary_line() {
   printf '  - %s\n' "$@"
 }
 
+# The checklist's items: each missing step (Verify always runs, so it is not one), or the step's own items.
+install_checklist() {
+  local file title item items=()
+  for file in "$@"; do
+    unset -f step_title step_check step_plan step_run step_items
+    STEP_NOTE=""
+    . "$file" || return 1
+    title="$(step_title)"
+    [ "$title" = "Verify your mods" ] && continue
+    step_check && continue
+    if declare -F step_items >/dev/null; then
+      while IFS= read -r item; do [ -n "$item" ] && items+=("$item"); done < <(step_items)
+    else
+      items+=("$title")
+    fi
+  done
+  UI_CHOICES=()
+  [ ${#items[@]} -gt 0 ] || return 0
+  if ! ui_checklist "Pick what to install (everything missing is ticked):" "${items[@]}"; then
+    ui_info "Nothing was installed."
+    return 1
+  fi
+  KDESK_CHOSEN="|"
+  for item in ${UI_CHOICES[@]+"${UI_CHOICES[@]}"}; do KDESK_CHOSEN="$KDESK_CHOSEN$item|"; done
+  export KDESK_CHOSEN KDESK_ASSUME_YES=1
+}
+
+# Whether the checklist kept this step (a step with its own items: any of them).
+install_chosen() {
+  local item
+  if declare -F step_items >/dev/null; then
+    while IFS= read -r item; do
+      case "$KDESK_CHOSEN" in *"|$item|"*) return 0 ;; esac
+    done < <(step_items)
+    return 1
+  fi
+  case "$KDESK_CHOSEN" in *"|$1|"*) return 0 ;; esac
+  return 1
+}
+
 cmd_install() {
   local arg dry_run=0 file title total number=0 stopped=0 status steps elsewhere
-  local finished=() skipped=() failed=() pending=()
+  local finished=() skipped=() failed=() pending=() checklist=0
   for arg in "$@"; do
     case "$arg" in
       --dry-run) dry_run=1 ;;
@@ -35,9 +76,15 @@ cmd_install() {
     ui_warn "This setup goes to a Herdr inside WSL, not to the Windows one: Windows' Herdr keeps its own settings, and these mods use Linux commands."
   fi
 
+  # The checklist: what is missing, all ticked. What it keeps runs with no more questions; the rest is skipped.
+  if [ $dry_run = 0 ] && [ "${KDESK_CHECKLIST:-1}" = 1 ] && ui_interactive; then
+    install_checklist "${steps[@]}" || return 0
+    [ ${#UI_CHOICES[@]} -gt 0 ] && checklist=1
+  fi
+
   for file in "${steps[@]}"; do
     number=$((number + 1))
-    unset -f step_title step_check step_plan step_run
+    unset -f step_title step_check step_plan step_run step_items
     STEP_NOTE=""
     . "$file" || return 1
     title="$(step_title)"
@@ -53,6 +100,11 @@ cmd_install() {
     fi
     if [ $dry_run = 1 ]; then
       ui_info "would: $(step_plan)"
+      continue
+    fi
+    if [ $checklist = 1 ] && [ "$title" != "Verify your mods" ] && ! install_chosen "$title"; then
+      ui_info "not chosen in the checklist"
+      skipped[${#skipped[@]}]="$title (not chosen)"
       continue
     fi
     step_run
