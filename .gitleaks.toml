@@ -1,9 +1,10 @@
 # gitleaks, run by CI's secrets job over the whole history: its default rules, minus the mod tests' made-up
 # credentials (curl -u ana:secret, Basic ana:pw, fake passwords for the DB panel), which exist to test parsers and
 # never reach a real service. kdesk's own secret guard still checks these files on every save.
+# [allowlist] (singular): the CI pins gitleaks v8.24.3, which does not know the newer [[allowlists]].
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "Made-up credentials in the mod tests"
 paths = ['''^\.kdesk/mod-tests/[^/]+\.test\.mjs$''']
