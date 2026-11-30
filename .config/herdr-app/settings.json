@@ -7,5 +7,8 @@
   "minimum_contrast": 1,
   "appearance": "dark",
   "telemetry": false,
-  "follow_desktop_wallpaper": false
+  "follow_desktop_wallpaper": false,
+  "colors": {
+    "accent": "#d87f64"
+  }
 }

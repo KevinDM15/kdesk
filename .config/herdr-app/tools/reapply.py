@@ -380,6 +380,22 @@ patch("omarchy-tabs/main.js", 'from "./httpbutton.js"', [
      '      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))\n      .child(httpButton(t, stop, idle, hov, sel)));'),
 ], "tabs: HTTP button")
 
+# 23) Tab bar: a DB button after HTTP, to the space's database tab (dbButton in httpbutton.js).
+patch("omarchy-tabs/main.js", "dbButton", [
+    ('import { httpButton } from "./httpbutton.js";', 'import { httpButton, dbButton } from "./httpbutton.js";'),
+    ('      .child(httpButton(t, stop, idle, hov, sel)));', '      .child(httpButton(t, stop, idle, hov, sel))\n      .child(dbButton(t, stop, idle, hov, sel)));'),
+], "tabs: DB button")
+
+# 24) Top bar: a long branch (or folder) is cut with … instead of pushing the status chips off the bar; the whole
+#     name shows in a tooltip on hover.
+patch("omarchy-bar/main.js", "max_w(BRANCH_MAX)", [
+    ('''        .when(Boolean(here) && here !== space.name, (e) => e.child(div().flex_none().ml(8).text_color(t.muted).child(here)))
+        .when(Boolean(space.branch), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(space.branch)))''',
+     '''        .when(Boolean(here) && here !== space.name, (e) => e.child(div().id("bar-here").flex_none().ml(8).max_w(BRANCH_MAX).truncate().tooltip(here).text_color(t.muted).child(here)))
+        .when(Boolean(space.branch), (e) => e.child(div().id("bar-branch").flex_none().ml(8).max_w(BRANCH_MAX).truncate().tooltip(space.branch).text_color(t.dim).child(space.branch)))'''),
+    ('import { fitLeft } from "./fitleft.js";', 'import { fitLeft } from "./fitleft.js";\nconst BRANCH_MAX = 220;   // px: a longer branch or folder is cut with …'),
+], "bar: long branch cut")
+
 width = max(len(l) for l, _ in results)
 for label, status in results:
     print(f"{label.ljust(width)}  {status}")

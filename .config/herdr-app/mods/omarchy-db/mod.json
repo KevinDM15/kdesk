@@ -1,0 +1,1 @@
+{"place":"none","palette":[{"title":"Database","command":"tab.new","args":{"name":"DB","mod":"omarchy-db"},"words":"sql postgres mysql oracle sqlserver dbeaver"}]}

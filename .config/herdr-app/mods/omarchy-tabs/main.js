@@ -8,7 +8,7 @@ import { renderPaneHeader } from "./pane.js";
 import { spaces, panes, terminals, props, run, openOverlay, theme, shared, setShared, layout, exec, readTextFile, home, appHome, nextCommand, notify, settings } from "herdr";
 import { resumeCommand, argvOf } from "./reopen.js";
 import { jump } from "./jump.js";
-import { httpButton } from "./httpbutton.js";
+import { httpButton, dbButton } from "./httpbutton.js";
 import { initGh, ghButton } from "./ghbutton.js";
 
 // The last closed tabs (newest last), kept across restarts for ctrl-alt-shift-t.
@@ -271,6 +271,7 @@ export default class Tabs extends View {
       .when(enabled.includes("ports"), el => el.child(panelButton("ports", "Ports", "mods/omarchy-tabs/icons/ports.svg")))
       .when(enabled.includes("docker"), el => el.child(panelButton("docker", "Docker", "mods/omarchy-tabs/icons/docker.svg")))
       .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))
-      .child(httpButton(t, stop, idle, hov, sel)));
+      .child(httpButton(t, stop, idle, hov, sel))
+      .child(dbButton(t, stop, idle, hov, sel)));
   }
 }

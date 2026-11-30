@@ -1,5 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { fitLeft } from "./fitleft.js";
+const BRANCH_MAX = 220;   // px: a longer branch or folder is cut with …
 import { h_flex } from "gpui-base";
 import { spaces, theme, run, window, props, layout, shared, setShared, focused, home, nextCommand, settings, watchFolder } from "herdr";
 import { matchWallpaper, nextWallpaper, desktopDirectory, setZoomBorder, ZOOM_BORDER } from "./wallpaper.js";
@@ -138,8 +139,8 @@ export default class OmarchyBar extends View {
       .when(Boolean(space), (el) => el.child(sep())
         .child(div().flex_none().text_color(t.foreground).child(space.name))
         // The focused terminal may have moved away from the folder its space was named after.
-        .when(Boolean(here) && here !== space.name, (e) => e.child(div().flex_none().ml(8).text_color(t.muted).child(here)))
-        .when(Boolean(space.branch), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(space.branch)))
+        .when(Boolean(here) && here !== space.name, (e) => e.child(div().id("bar-here").flex_none().ml(8).max_w(BRANCH_MAX).truncate().tooltip(here).text_color(t.muted).child(here)))
+        .when(Boolean(space.branch), (e) => e.child(div().id("bar-branch").flex_none().ml(8).max_w(BRANCH_MAX).truncate().tooltip(space.branch).text_color(t.dim).child(space.branch)))
         .when(Boolean(space.machine), (e) => e.child(div().flex_none().ml(8).text_color(t.dim).child(`@${space.machine}`)))));
   }
 

@@ -1,0 +1,821 @@
+// Databases, as a tab of the space, like DBeaver: this space's connections on the left (another space never sees
+// them), their tables, an SQL editor and the result as a table. Every query is one short usql run (connect.js), so
+// nothing stays running; a connection over ssh opens one tunnel while this tab lives and closes it when it goes.
+// Passwords live in the Keychain only. Opened with the tab bar's DB button or the palette ("Database").
+import { View, div, svg, uniform_list } from "gpui-kit";
+import { v_flex, h_flex, InputState, Input, EditorState, Editor, ScrollHandle, Scrollbar } from "gpui-base";
+import { exec, run, home, appHome, props, shared, setShared, readTextFile, writeTextFile, spaces, panes, focused, settings, theme, checking } from "herdr";
+import { ENGINES, dsn, tunnelEnsure, tunnelEnd, queryScript, keychainArgs, keychainAddLine, secretToolContent, KEYCHAIN_STORE, PRIVATE_DIR, keychainCopy } from "./connect.js";
+import { spaceKey, upsert, removeConn, validate, newId, cloneConn } from "./store.js";
+import { scriptFile, scriptsDir, listScriptsArgs, sqlToRun } from "./scripts.js";
+import { tablesSql, previewSql } from "./schema.js";
+import { parseResult } from "./result.js";
+import { editableTarget, pkSql, changeStatements, checkSql, touchedRows, editBlocker } from "./edit.js";
+import { exportAs, FORMATS, EXTENSIONS } from "./export.js";
+
+const DANGER = "#f93e3e";
+const COLORS = { postgres: "#61affe", mysql: "#fca130", sqlserver: "#b48cff", oracle: "#f93e3e", sqlite: "#49cc90" };
+const ROW = 26, COL = 170;
+const CONN_ROW = 31, CONN_BOX = 7 * CONN_ROW;   // a connection row (30 + its divider); the list box shows 7, then scrolls
+const FIELDS = ["name", "host", "port", "user", "password", "database", "file", "ssh"];
+
+export default class Db extends View {
+  init(_props, cx) {
+    if (checking()) return;
+    // The space this tab belongs to: the tab bar's button says so in props; from the palette, the focused one.
+    const f = focused(), own = props()?.space;
+    this.space = spaces().find(s => s.id === own) ?? spaces().find(s => s.id === f?.space) ?? spaces().find(s => s.active);
+    this.used = new Set();                   // connections this tab reached through a tunnel (ended with the tab)
+    this.tableFilter = InputState.new({ placeholder: "Filter tables" });
+    this.tableFilter.on("change", (_e, cx) => cx.notify());
+    this.multiSchema = false; this.tablesHeight = 200;
+    this.sel = null; this.tables = []; this.result = null; this.busy = false; this.error = null; this.form = null;
+    this.sort = null; this.gridHeight = 300;
+    // Editing: what the result came from, its key, and the changes not applied yet.
+    this.editable = null; this.readOnly = null; this.pending = { edits: {}, deletes: [], inserts: [] };
+    this.selRow = null; this.review = null; this.applyNote = null; this.exporting = false;
+    this.fields = [];                        // the selected row's inputs, one per column (the row editor)
+    this.modal = null;                       // { tone: busy|ok|error|confirm, title, body, actions: [{ label, kind, run }] }
+    this.modalHandle = cx.focus_handle(); this.gridHandle = cx.focus_handle();
+    this.modalInput = InputState.new({ placeholder: "" });
+    this.modalInput.on("submit", (_e, cx) => this.modal?.actions.find(a => a.kind !== "plain")?.run(cx));
+    // The open script: its file name (null: not saved yet) and the text it had when opened or saved.
+    this.script = { name: null, text: "" }; this.scripts = []; this.scriptsOpen = false;
+    this.connMenuId = null; this.connScroll = ScrollHandle.new();   // the connection whose ⋯ menu is open
+    this.sql = EditorState.new({ language: "sql", value: "", font_family: settings().font_family,
+      syntax: { keyword: theme().ansi5, string: theme().ansi2, comment: theme().dim, function: theme().ansi4, type: theme().ansi3, number: theme().ansi1, constant: theme().ansi6 } });
+    this.inputs = Object.fromEntries(FIELDS.map(k => [k, InputState.new({ placeholder: "" })]));
+    this.inputs.password.set_masked(true);
+    // As deep as the editor's own Enter binding (its "Input" context inside our box), so ours wins; the box alone as a fallback.
+    cx.bind_keys(["OmarchyDbSql > Input", "OmarchyDbSql"].flatMap(context => [
+      { keystroke: "secondary-enter", action: "omarchy-db.run", context },
+      { keystroke: "secondary-s", action: "omarchy-db.save", context },
+    ]));
+    // Its pane header says DB, not the folder name; the pane shows up a moment after this starts.
+    cx.spawn(async cx => {
+      for (let i = 0; i < 20; i++) {
+        const unnamed = panes().filter(p => p.mod === "omarchy-db" && !p.name);
+        for (const pane of unnamed) run("pane.rename", { pane: pane.pane, name: "DB" });
+        if (unnamed.length) return;
+        await cx.sleep(100);
+      }
+    });
+    const first = this.conns()[0];
+    if (first) this.choose(first.id, cx);
+  }
+
+  // The tab's tunnels end with it (another tab still using one opens it again on its next query).
+  async close() {
+    for (const id of this.used) {
+      const c = this.conns().find(x => x.id === id);
+      if (c) await exec(...tunnelEnd(c), { timeout: 5000 }).catch(() => null);
+    }
+  }
+
+  conns() { return shared(spaceKey(this.space)) ?? []; }
+  conn() { return this.conns().find(c => c.id === this.sel) ?? null; }
+
+  // ---- running SQL ----
+
+  // The connection's one shared tunnel (checked alive before every query); 0 when it goes direct.
+  async tunnel(c) {
+    if (!c.ssh) return 0;
+    const r = await exec(...tunnelEnsure(c), { timeout: 30000 }).catch(e => ({ code: 1, stderr: String(e?.message ?? e) }));
+    if (r.code !== 0) throw new Error(`ssh ${c.ssh}: ${(r.stderr || "failed").trim().split("\n").pop()}`);
+    this.used.add(c.id);
+    return Number(r.stdout.trim());
+  }
+
+  async query(c, sql, single = false) {
+    const port = await this.tunnel(c);
+    const url = dsn(c, c.hasPassword ? "__PW__" : "", port);
+    const started = Date.now();
+    const r = await exec(...queryScript({ id: c.id, url, sql, single }), { timeout: 300000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+    if (r.code !== 0) throw new Error((r.stderr || r.stdout || "The query failed").trim().replace(/^error: /, "").split("\n").slice(-3).join("\n"));
+    return { ...parseResult(r.stdout), ms: Date.now() - started };
+  }
+
+  runSql(sql, cx) {
+    const c = this.conn();
+    if (!c || this.busy || !sql.trim()) return;
+    this.busy = true; this.error = null; this.sort = null; this.review = null; this.applyNote = null; cx.notify();
+    this.resetPending();
+    cx.spawn(async cx => {
+      try {
+        this.result = await this.query(c, sql);
+        this.lastSql = sql;
+        await this.detectEditable(c, sql);
+      } catch (e) { this.result = null; this.error = String(e?.message ?? e); }
+      this.busy = false; cx.notify();
+    });
+  }
+
+  resetPending() { this.pending = { edits: {}, deletes: [], inserts: [] }; this.selRow = null; this.fields = []; }
+
+  pendingCount() {
+    const p = this.pending;
+    return Object.values(p.edits).reduce((n, row) => n + Object.keys(row).length, 0) + p.deletes.length + p.inserts.length;
+  }
+
+  // A result is editable when it reads one table as it is and carries that table's whole primary key.
+  async detectEditable(c, sql) {
+    this.editable = null; this.readOnly = null;
+    const target = editableTarget(sql), r = this.result;
+    if (!r?.columns?.length) return;
+    if (!target) { this.readOnly = "Read-only: the query is not a plain SELECT from one table"; return; }
+    const pk = (await this.query(c, pkSql(c.engine, target.schema, target.table)).catch(() => ({ rows: [] }))).rows.map(row => String(row[0]));
+    if (!pk.length) { this.readOnly = `Read-only: ${target.table} has no primary key`; return; }
+    const missing = pk.filter(k => !r.columns.includes(k));
+    if (missing.length) { this.readOnly = `Read-only: add the key column${missing.length > 1 ? "s" : ""} ${missing.join(", ")} to the SELECT to edit`; return; }
+    const blocked = editBlocker({ pk, columns: r.columns, rows: r.rows });
+    if (blocked) { this.readOnly = blocked; return; }
+    this.editable = { target, pk };
+  }
+
+  // ---- editing cells ----
+
+  shownValue(r, j) {
+    const rows = this.result.rows;
+    if (r >= rows.length) return this.pending.inserts[r - rows.length]?.[j] ?? null;
+    const e = this.pending.edits[r];
+    return e && j in e ? e[j] : rows[r][j];
+  }
+
+  // A click on a row (virtual lists report only the row): its values go into the row editor's inputs.
+  selectRow(r, cx) {
+    this.selRow = r; this.gridHandle.focus();
+    for (const f of this.fields) f.release();
+    this.fields = [];
+    if (this.editable && !this.pending.deletes.includes(r)) {
+      this.fields = this.result.columns.map((_, j) => {
+        const v = this.shownValue(r, j), state = InputState.new({ placeholder: "NULL" });
+        state.set_value(v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+        state.on("change", (_e, cx) => {
+          const v = state.value();
+          if (v === "" && this.pending.edits[r]?.[j] === null) return;   // the NULL button just cleared it
+          this.setValue(r, j, v, cx);
+        });
+        return state;
+      });
+    }
+    cx.notify();
+  }
+
+  // A value typed in the row editor (null: the NULL button). Typing the original value back drops the change.
+  setValue(r, j, value, cx) {
+    const rows = this.result.rows;
+    if (r >= rows.length) { const ins = this.pending.inserts[r - rows.length]; if (ins) ins[j] = value; return cx.notify(); }
+    const orig = rows[r][j], same = value === null ? orig === null : orig !== null && String(orig) === value;
+    if (same) { if (this.pending.edits[r]) { delete this.pending.edits[r][j]; if (!Object.keys(this.pending.edits[r]).length) delete this.pending.edits[r]; } }
+    else (this.pending.edits[r] ??= {})[j] = value;
+    cx.notify();
+  }
+
+  // The panel's own modal (drawn over the panel, Esc/Enter work in it).
+  showModal(modal, cx) { this.modal = modal; this.modalHandle.focus(); cx.notify(); }
+  closeModal(cx) { this.modal = null; this.gridHandle.focus(); cx.notify(); }
+
+  // Esc while editing: closes the row editor; with changes not saved yet it asks first.
+  escape(cx) {
+    if (this.selRow === null || this.selRow === undefined) {
+      if (!this.pendingCount()) return false;
+    }
+    const n = this.pendingCount();
+    if (!n) { this.closeEditor(cx); return true; }
+    this.showModal({ tone: "confirm", title: `Discard ${n} unsaved ${n === 1 ? "change" : "changes"}?`,
+      body: "The edited cells, deleted rows and new rows go back to how the query read them. Nothing was written to the database.",
+      actions: [
+        { label: "Keep editing", kind: "plain", run: cx => this.closeModal(cx) },
+        { label: "Discard", kind: "danger", run: cx => { this.resetPending(); this.closeModal(cx); } },
+      ] }, cx);
+    return true;
+  }
+
+  closeEditor(cx) {
+    for (const f of this.fields) f.release();
+    this.fields = []; this.selRow = null; this.gridHandle.focus(); cx.notify();
+  }
+
+  addRow(cx) {
+    this.pending.inserts.push({});
+    this.selectRow(this.result.rows.length + this.pending.inserts.length - 1, cx);
+  }
+
+  deleteRow(cx) {
+    const r = this.selRow, rows = this.result.rows;
+    if (r === null || r === undefined) return;
+    if (r >= rows.length) this.pending.inserts.splice(r - rows.length, 1);
+    else if (!this.pending.deletes.includes(r)) { this.pending.deletes.push(r); delete this.pending.edits[r]; }
+    this.selRow = null; this.fields = []; cx.notify();
+  }
+
+  // The SQL that Save would run, shown first; production asks once more.
+  startReview(cx) {
+    const c = this.conn(), r = this.result;
+    const s = { engine: c.engine, target: this.editable.target, pk: this.editable.pk, columns: r.columns, rows: r.rows, ...this.pending };
+    this.review = { spec: s, statements: changeStatements(s), check: checkSql(s), confirmed: false };
+    this.applyNote = null; cx.notify();
+  }
+
+  apply(cx) {
+    const c = this.conn(), rv = this.review;
+    if (!rv || this.busy) return;
+    if (c.production && !rv.confirmed) { rv.confirmed = true; return cx.notify(); }
+    this.busy = true; this.applyNote = null; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        if (rv.check) {
+          const counts = (await this.query(c, rv.check)).rows[0] ?? [];
+          const rows = touchedRows(rv.spec);
+          if (counts.length !== rows.length) throw new Error("Nothing was changed: the rows could not be counted first. Run the query again.");
+          const bad = counts.map((n, i) => [Number(n), rows[i]]).filter(([n]) => n !== 1);
+          if (bad.length) throw new Error(`Nothing was changed: row ${bad[0][1] + 1} ${bad[0][0] === 0 ? "is no longer there" : "matches more than one row"}. Run the query again.`);
+        }
+        await this.query(c, rv.statements.join(";\n"), true);
+        const n = rv.statements.length;
+        this.review = null; this.busy = false;
+        this.runSql(this.lastSql, cx);
+        this.applyNote = `Saved ${n} ${n === 1 ? "change" : "changes"} in one transaction`;
+        return;
+      } catch (e) { this.applyNote = String(e?.message ?? e); }
+      this.busy = false; cx.notify();
+    });
+  }
+
+  // ---- export ----
+
+  exportTo(format, how, cx) {
+    const r = this.result, c = this.conn();
+    const text = exportAs(format, { columns: r.columns, rows: r.rows, table: this.editable?.target.table ?? "result", engine: c?.engine ?? "postgres" });
+    this.exporting = false;
+    if (how === "copy") { cx.write_to_clipboard(text); this.applyNote = `Copied as ${FORMATS[format]}`; return cx.notify(); }
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    const path = `${home()}/Downloads/${(this.editable?.target.table ?? "result").replace(/[^\w.-]+/g, "_")}-${stamp}.${EXTENSIONS[format]}`;
+    cx.spawn(async cx => {
+      try { await writeTextFile(path, text, null); this.applyNote = `Saved to ${path.replace(home(), "~")}`; }
+      catch (e) { this.applyNote = `Not saved: ${String(e?.message ?? e)}`; }
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  choose(id, cx) {
+    this.sel = id; this.tables = []; this.result = null; this.error = null; this.form = null; this.tableFilter.set_value("");
+    const c = this.conn();
+    if (!c) return cx.notify();
+    this.script = { name: null, text: "" }; this.sql.set_value(""); this.scriptsOpen = false;
+    this.loadScripts(cx);
+    cx.notify();
+    cx.spawn(async cx => {
+      try {
+        this.tables = (await this.query(c, tablesSql(c.engine))).rows ?? [];
+        this.multiSchema = new Set(this.tables.map(r => r[0])).size > 1;
+      }
+      catch (e) { this.error = String(e?.message ?? e); }
+      cx.notify();
+    });
+  }
+
+  // ---- the connection form ----
+
+  openForm(c, cx) {
+    const base = c ?? { engine: "postgres", ssh: this.space?.machine ?? "" };
+    this.form = { id: c?.id ?? null, engine: base.engine, production: Boolean(base.production), note: null, hasPassword: Boolean(c?.hasPassword) };
+    for (const k of FIELDS) this.inputs[k].set_value(k === "password" ? "" : String(base[k] ?? (k === "port" && !c ? ENGINES[base.engine].port || "" : "")));
+    this.inputs.password.set_masked(true);
+    cx.notify();
+  }
+
+  formConn() {
+    const v = k => this.inputs[k].value().trim();
+    const c = { id: this.form.id ?? newId(), name: v("name"), engine: this.form.engine, production: this.form.production };
+    if (c.engine === "sqlite") c.file = v("file");
+    else Object.assign(c, { host: v("host"), port: v("port") ? Number(v("port")) : ENGINES[c.engine].port, user: v("user"), database: v("database"), ssh: v("ssh") });
+    return c;
+  }
+
+  // The typed password goes to the Keychain through a private file, never a command line.
+  async storePassword(id, password) {
+    const dir = (await exec("sh", ["-c", PRIVATE_DIR]))?.stdout?.trim();
+    if (!dir) throw new Error("Could not make a private folder");
+    const mac = (await exec("sh", ["-c", "command -v security"]).catch(() => null))?.code === 0;
+    await writeTextFile(`${dir}/cmd`, mac ? keychainAddLine(id, password) : secretToolContent(password), null);
+    const r = await exec("sh", ["-c", KEYCHAIN_STORE, "sh", dir, id]);
+    if (r.code !== 0) throw new Error((r.stderr || "Could not save the password").trim());
+  }
+
+  saveForm(cx, test) {
+    const c = this.formConn(), problem = validate(c), password = this.inputs.password.value();
+    if (problem) {
+      if (test) return this.showModal({ tone: "error", title: "Cannot test yet", body: problem, actions: [{ label: "OK", kind: "primary", run: cx => this.closeModal(cx) }] }, cx);
+      this.form.note = problem; return cx.notify();
+    }
+    if (test) this.showModal({ tone: "busy", title: "Testing the connection…", body: c.ssh ? `Through an ssh tunnel via ${c.ssh}.` : `${c.host || c.file}`, actions: [] }, cx);
+    else { this.form.note = "Saving…"; cx.notify(); }
+    cx.spawn(async cx => {
+      try {
+        if (password) { await this.storePassword(c.id, password); this.form.hasPassword = true; this.inputs.password.set_value(""); }
+        c.hasPassword = this.form.hasPassword;
+        if (test) {
+          const t0 = Date.now();
+          await this.query(c, c.engine === "oracle" ? "SELECT 1 AS ok FROM DUAL" : "SELECT 1 AS ok");
+          this.form.id = c.id; this.form.note = null;
+          this.showModal({ tone: "ok", title: "Connected", body: `${c.name || c.host} answered in ${Date.now() - t0} ms${c.ssh ? `, through ${c.ssh}` : ""}.`,
+            actions: [{ label: "OK", kind: "primary", run: cx => this.closeModal(cx) }] }, cx);
+          return;
+        } else {
+          setShared(spaceKey(this.space), upsert(this.conns(), c));
+          this.choose(c.id, cx);
+          return;
+        }
+      } catch (e) {
+        const msg = String(e?.message ?? e);
+        if (test) {
+          this.showModal({ tone: "error", title: "Could not connect", body: msg, actions: [{ label: "OK", kind: "primary", run: cx => this.closeModal(cx) }] }, cx);
+          return;
+        }
+        this.form.note = msg;
+      }
+      cx.notify();
+    });
+  }
+
+  // The modal over the panel: a dimmed backdrop and a card. Esc closes it (or keeps editing), Enter runs the main action.
+  modalView(t) {
+    const m = this.modal;
+    const color = { ok: "#49cc90", error: DANGER, confirm: "#fca130", busy: t.accent }[m.tone];
+    const icon = m.icon ?? { ok: "✓", error: "✕", confirm: "!", busy: "…" }[m.tone];
+    const main = m.actions.find(a => a.kind === "primary" || a.kind === "danger") ?? m.actions[0];
+    const cancel = m.actions.find(a => a.kind === "plain") ?? (m.actions.length === 1 ? m.actions[0] : null);
+    const btn = (a, i) => h_flex().id(`modal-a${i}`).h(30).px(14).items_center().cursor_pointer().text_size(12).font_semibold().border_1()
+      .border_color(a.kind === "danger" || a.kind === "dangerLine" ? DANGER : a.kind === "primary" ? color : t.border)
+      .bg(a.kind === "danger" ? DANGER : a.kind === "primary" ? color + "26" : t.foreground + "00")
+      .text_color(a.kind === "danger" ? t.background : a.kind === "dangerLine" ? DANGER : t.foreground).hover(s => s.bg(t.foreground + "18"))
+      .on_click((_e, cx) => a.run(cx)).child(a.label);
+    return div().id("modal-backdrop").absolute().top(0).left(0).size_full().bg("#00000099").flex().items_center().justify_center()
+      .track_focus(this.modalHandle)
+      .on_key_down((e, cx) => {
+        if (e.key === "escape" && m.tone !== "busy") (cancel ?? { run: cx => this.closeModal(cx) }).run(cx);
+        else if (e.key === "enter" && main && !m.input) main.run(cx);   // in a name field, its own submit saves
+        else return;
+        cx.stop_propagation();
+      })
+      // A click outside the card is Cancel (or closes a message that has only OK).
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); (cancel ?? { run: cx => this.closeModal(cx) }).run(cx); })
+      .child(v_flex().id("modal-card").w(440).max_w(560).p(18).gap(12).bg(t.popover).border_1().border_color(color).rounded(8)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(h_flex().gap(10).items_center()
+          .child(div().size(26).flex_none().rounded(13).flex().items_center().justify_center().bg(color + "26").text_color(color)
+            .text_size(14).font_semibold().child(icon))
+          .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(t.foreground).child(m.title)))
+        .when(Boolean(m.body), el => el.child(div().id("modal-body").max_h(220).overflow_y_scrollbar().text_size(12).text_color(t.muted).child(m.body)))
+        .when(Boolean(m.input), el => el.child(h_flex().h(32).items_center().border_1().border_color(color).bg(t.background)
+          .child(Input.new(this.modalInput).flex_1().min_w(0).h_full().px(8).items_center().text_size(13))
+          .child(div().pr(8).text_size(12).text_color(t.dim).child(".sql"))))
+        .when(Boolean(m.note), el => el.child(div().text_size(12).text_color(DANGER).child(m.note)))
+        .when(m.actions.length > 0, el => el.child(h_flex().gap(8).justify_end().children(m.actions.map(btn)))));
+  }
+
+  // ---- saved scripts (private, one folder per connection) ----
+
+  // The selected lines, or the whole editor when nothing is selected.
+  editorSql() { return sqlToRun(this.sql.value(), this.sql.selected_range()); }
+
+  dir() { return scriptsDir(appHome(), this.sel); }
+  dirty() { return this.sql.value() !== this.script.text; }
+
+  loadScripts(cx) {
+    const dir = this.dir();
+    cx.spawn(async cx => {
+      const r = await exec(...listScriptsArgs(dir)).catch(() => ({ stdout: "" }));
+      this.scripts = r.stdout.split("\n").map(x => x.trim()).filter(Boolean);
+      cx.notify();
+    });
+  }
+
+  // Asks first when the open script has changes that are not saved.
+  guard(then, cx) {
+    if (!this.dirty() || !this.sql.value().trim()) return then(cx);
+    this.showModal({ tone: "confirm", title: `Discard the changes to ${this.script.name ?? "this query"}?`,
+      body: "They are not saved. Save first to keep them.",
+      actions: [
+        { label: "Keep editing", kind: "plain", run: cx => this.closeModal(cx) },
+        { label: "Discard", kind: "danger", run: cx => { this.closeModal(cx); then(cx); } },
+      ] }, cx);
+  }
+
+  newScript(cx) { this.guard(cx => { this.script = { name: null, text: "" }; this.sql.set_value(""); this.scriptsOpen = false; cx.notify(); }, cx); }
+
+  openScript(name, cx) {
+    this.scriptsOpen = false;
+    this.guard(cx => cx.spawn(async cx => {
+      const text = await readTextFile(`${this.dir()}/${name}`).catch(() => null);
+      if (text === null) this.showModal({ tone: "error", title: `Could not open ${name}`, body: "The file is gone or cannot be read.", actions: [{ label: "OK", kind: "primary", run: cx => this.closeModal(cx) }] }, cx);
+      else { this.sql.set_value(text); this.script = { name, text }; }
+      cx.notify();
+    }), cx);
+  }
+
+  // Save (Cmd+S): to its file; a new script, or Save as, asks for a name first.
+  saveScript(cx, as = false) {
+    if (!this.sel) return;
+    if (this.script.name && !as) return this.writeScript(this.script.name, cx);
+    this.modalInput.set_value(this.script.name ? this.script.name.replace(/\.sql$/, "") : "");
+    this.showModal({ tone: "busy", icon: "✎", title: as ? "Save as a new script" : "Save this script", input: true,
+      body: `Private to this computer, for ${this.conn()?.name ?? "this connection"}.`,
+      actions: [
+        { label: "Cancel", kind: "plain", run: cx => this.closeModal(cx) },
+        { label: "Save", kind: "primary", run: cx => {
+          const file = scriptFile(this.modalInput.value());
+          if (!file) { this.modal.note = "Use a name without / or \\, not starting with a dot."; return cx.notify(); }
+          if (file !== this.script.name && this.scripts.includes(file)) { this.modal.note = `${file} already exists: choose another name.`; return cx.notify(); }
+          this.closeModal(cx); this.writeScript(file, cx);
+        } },
+      ] }, cx);
+    this.modalInput.focus();
+  }
+
+  writeScript(file, cx) {
+    const dir = this.dir(), text = this.sql.value();
+    cx.spawn(async cx => {
+      try {
+        const r = await exec("mkdir", ["-p", dir]);
+        if (r.code !== 0) throw new Error(r.stderr.trim() || "could not make the scripts folder");
+        await writeTextFile(`${dir}/${file}`, text, null);
+        this.script = { name: file, text };
+        if (!this.scripts.includes(file)) this.scripts.unshift(file);
+        this.applyNote = `Saved ${file}`;
+      } catch (e) {
+        this.showModal({ tone: "error", title: `Could not save ${file}`, body: String(e?.message ?? e), actions: [{ label: "OK", kind: "primary", run: cx => this.closeModal(cx) }] }, cx);
+      }
+      cx.notify();
+    });
+  }
+
+  deleteScript(name, cx) {
+    this.scriptsOpen = false;
+    this.showModal({ tone: "confirm", title: `Delete ${name}?`, body: "The saved script is removed from this computer. This cannot be undone.",
+      actions: [
+        { label: "Cancel", kind: "plain", run: cx => this.closeModal(cx) },
+        { label: "Delete", kind: "danger", run: cx => {
+          this.closeModal(cx);
+          cx.spawn(async cx => {
+            await exec("rm", ["-f", "--", `${this.dir()}/${name}`]).catch(() => null);
+            this.scripts = this.scripts.filter(x => x !== name);
+            if (this.script.name === name) this.script = { name: null, text: "" };
+            cx.notify();
+          });
+        } },
+      ] }, cx);
+  }
+
+  // ---- what a connection's ⋯ (or right click) offers ----
+
+  connMenu(c, cx) { this.connMenuId = this.connMenuId === c.id ? null : c.id; this.scriptsOpen = false; this.exporting = false; cx.notify(); }
+
+  // The ⋯ dropdown, right under its connection's row (the list scrolls, so it follows the list's offset).
+  connMenuView(t) {
+    const list = this.conns(), i = list.findIndex(x => x.id === this.connMenuId);
+    if (i < 0) return null;
+    const c = list[i], top = 40 + (i + 1) * CONN_ROW - (this.connScroll.offset()?.y ?? 0);
+    const item = (id, label, color, run) => h_flex().id(id).h(28).px(12).items_center().cursor_pointer().text_size(12)
+      .text_color(color ?? t.foreground).hover(s => s.bg(t.foreground + "14"))
+      .on_click((_e, cx) => { this.connMenuId = null; run(cx); }).child(label);
+    return v_flex().id("conn-menu").absolute().top(Math.max(44, top)).right(6).w(150).py(4).bg(t.popover).border_1().border_color(t.border)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(item("cm-edit", "Edit", null, cx => { if (this.sel !== c.id) this.choose(c.id, cx); this.openForm(c, cx); }))
+      .child(item("cm-clone", "Clone", null, cx => this.cloneConnection(c, cx)))
+      .child(div().h(1).my(4).bg(t.border))
+      .child(item("cm-delete", "Delete…", DANGER, cx => this.confirmDelete(c, cx)));
+  }
+
+  cloneConnection(c, cx) {
+    const copy = cloneConn(this.conns(), c);
+    setShared(spaceKey(this.space), upsert(this.conns(), copy));
+    cx.spawn(async cx => {
+      if (c.hasPassword) await exec(...keychainCopy(c.id, copy.id)).catch(() => null);
+      this.choose(copy.id, cx);
+      this.openForm(copy, cx);
+      this.form.note = `A copy of ${c.name}: rename it and Save.`;
+      cx.notify();
+    });
+  }
+
+  confirmDelete(c, cx) {
+    const dir = scriptsDir(appHome(), c.id);
+    cx.spawn(async cx => {
+      const n = (await exec(...listScriptsArgs(dir)).catch(() => ({ stdout: "" }))).stdout.split("\n").filter(Boolean).length;
+      this.showModal({ tone: "error", title: `Delete ${c.name}?`,
+        body: `Its saved password${n ? ` and its ${n} saved ${n === 1 ? "script" : "scripts"}` : ""} go too. The database itself is not touched.`,
+        actions: [
+          { label: "Cancel", kind: "plain", run: cx => this.closeModal(cx) },
+          { label: "Delete", kind: "danger", run: cx => { this.closeModal(cx); this.deleteConnById(c.id, cx); } },
+        ] }, cx);
+    });
+  }
+
+  deleteConnById(id, cx) {
+    const c = this.conns().find(x => x.id === id);
+    if (!c) return;
+    setShared(spaceKey(this.space), removeConn(this.conns(), id));
+    exec("security", keychainArgs("delete", id)).catch(() => null);
+    if (/^db[a-z0-9]+$/.test(id)) exec("rm", ["-rf", "--", scriptsDir(appHome(), id)]).catch(() => null);
+    if (this.sel === id || this.form?.id === id) { this.sel = null; this.form = null; this.result = null; this.tables = []; this.scripts = []; }
+    cx.notify();
+  }
+
+  deleteConn(cx) {
+    const c = this.conn() ?? this.conns().find(x => x.id === this.form?.id);
+    if (!c) return;
+    setShared(spaceKey(this.space), removeConn(this.conns(), c.id));
+    exec("security", keychainArgs("delete", c.id)).catch(() => null);
+    this.sel = null; this.form = null; this.result = null; this.tables = [];
+    cx.notify();
+  }
+
+  // ---- view ----
+
+  button(id, label, t, onClick, primary, danger) {
+    return div().id(id).h(28).px(12).flex().flex_none().items_center().text_size(12).cursor_pointer().border_1()
+      .border_color(danger ? DANGER : primary ? t.accent : t.border).bg(danger ? DANGER + "1a" : primary ? t.accent + "22" : t.foreground + "00")
+      .text_color(danger ? DANGER : t.foreground).hover(s => s.bg(t.foreground + "14")).on_click((_e, cx) => onClick(cx)).child(label);
+  }
+
+  // Which file the editor holds (● when it has unsaved changes), and the connection's saved scripts.
+  fileBar(t) {
+    const dirty = this.dirty() && this.sql.value().trim() !== "";
+    const tool = (id, label, onClick) => div().id(id).h(22).px(8).flex().items_center().text_size(11).cursor_pointer().text_color(t.muted)
+      .hover(s => s.bg(t.foreground + "12").text_color(t.foreground)).on_click((_e, cx) => onClick(cx)).child(label);
+    const bar = h_flex().h(30).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border).bg(t.chrome)
+      .child(div().text_size(11).text_color(t.dim).child("▤"))
+      .child(div().id("script-name").max_w(320).truncate().text_size(12).cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .text_color(this.script.name ? t.foreground : t.dim).hover(s => s.text_color(t.accent))
+        .on_click((_e, cx) => { this.scriptsOpen = !this.scriptsOpen; cx.notify(); })
+        .child(this.script.name ?? "Untitled query"))
+      .when(dirty, el => el.child(div().text_size(10).text_color("#fca130").child("● not saved")))
+      .child(div().flex_1())
+      .child(tool("scripts", `Scripts (${this.scripts.length}) ${this.scriptsOpen ? "▴" : "▾"}`, cx => { this.scriptsOpen = !this.scriptsOpen; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
+      .child(tool("script-new", "New", cx => this.newScript(cx)))
+      .child(tool("script-save", "Save", cx => this.saveScript(cx)))
+      .child(tool("script-saveas", "Save as…", cx => this.saveScript(cx, true)));
+    return bar;
+  }
+
+  // The saved scripts, over the top of the editor (its last child, so the editor does not cover it).
+  scriptsMenu(t) {
+    // A scroll area wraps its element, so the absolute box is a plain div around it.
+    return div().id("scripts-menu-box").absolute().top(0).left(12).w(340).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(v_flex().id("scripts-menu").w_full().max_h(260).overflow_y_scrollbar().py(4)
+      .bg(t.popover).border_1().border_color(t.border)
+      .when(!this.scripts.length, el => el.child(div().p(10).text_size(12).text_color(t.dim).child("No saved scripts for this connection yet. Write a query and Save (Cmd+S).")))
+      .children(this.scripts.map((name, i) => h_flex().id(`sc-${i}`).h(28).px(10).gap(6).items_center().cursor_pointer()
+        .bg(name === this.script.name ? t.accent + "1a" : t.foreground + "00").hover(s => s.bg(t.foreground + "12"))
+        .on_click((_e, cx) => this.openScript(name, cx))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(name))
+        .child(div().id(`sc-del-${i}`).px(6).text_size(11).text_color(t.dim).hover(s => s.text_color(DANGER))
+          .on_click((_e, cx) => { cx.stop_propagation(); this.deleteScript(name, cx); }).child("✕")))));
+  }
+
+  sidebar(t) {
+    const list = this.conns();
+    const menu = this.connMenuView(t);
+    return v_flex().relative().w(260).flex_none().h_full().border_r(1).border_color(t.border).bg(t.chrome)
+      .child(h_flex().h(40).px(12).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("DB"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(`space: ${this.space?.name ?? "?"}`)))
+      // A box as tall as the list (CONN_BOX at most) holding the scroll area: the scroll needs a definite height. Rows
+      // keep their height (flex_none), with a divider under each, like a table; past the box it scrolls with a bar.
+      .child(div().relative().flex_none().h(list.length ? Math.min(list.length * CONN_ROW, CONN_BOX) : 44).child(v_flex().id("conn-list").size_full().overflow_y_scroll().track_scroll(this.connScroll)
+        .children(list.map(c => v_flex().id(`conn-row-${c.id}`).flex_none().h(CONN_ROW).child(h_flex().id(`conn-${c.id}`).flex_none().h(CONN_ROW - 1).pl(10).pr(list.length * CONN_ROW > CONN_BOX ? 18 : 10).gap(8).items_center().cursor_pointer()
+          .border_l(2).border_color(c.id === this.sel ? t.accent : t.foreground + "00")
+          .bg(c.id === this.sel ? t.foreground + "12" : t.foreground + "00").hover(s => s.bg(t.foreground + "0c"))
+          .on_click((_e, cx) => this.choose(c.id, cx))
+          .child(div().w(8).h(8).flex_none().bg(COLORS[c.engine]))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.id === this.sel ? t.foreground : t.muted).child(c.name))
+          .when(Boolean(c.production), el => el.child(div().px(4).text_size(9).text_color(DANGER).border_1().border_color(DANGER).child("PROD")))
+          .when(Boolean(c.ssh), el => el.child(div().text_size(10).text_color(t.dim).child("ssh")))
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); })
+          .child(div().id(`conn-more-${c.id}`).w(20).h(20).flex_none().flex().items_center().justify_center().text_size(13).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .bg(this.connMenuId === c.id ? t.foreground + "18" : t.foreground + "00")
+            .text_color(t.dim).hover(s => s.bg(t.foreground + "18").text_color(t.foreground))
+            .on_click((_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); }).child("⋯")))
+          .child(div().flex_none().h(1).w_full().bg(t.border + "aa"))))
+        .when(!list.length, el => el.child(div().p(12).text_size(12).text_color(t.dim).child("No connections in this space yet."))))
+        // A scrollbar always shown at the side, like a browser's, once the list is longer than its box.
+        .when(list.length * CONN_ROW > CONN_BOX, el => el.child(Scrollbar.vertical("conn-list").mode("always").absolute().inset_0())))
+      .child(div().id("conn-new").h(30).px(12).flex().items_center().border_t(1).border_b(1).border_color(t.border).text_size(12).text_color(t.accent)
+        .cursor_pointer().hover(s => s.bg(t.foreground + "10")).on_click((_e, cx) => this.openForm(null, cx)).child("+ New connection"))
+      .when(Boolean(this.sel), el => el.child(this.tablesView(t)))
+      .when(Boolean(menu), el => el.child(menu));
+  }
+
+  // Thousands of tables are normal: a filter, and a virtual list that draws only the rows in view.
+  tablesView(t) {
+    const q = this.tableFilter.value().trim().toLowerCase();
+    const shown = this.tables.map((r, i) => i).filter(i => !q || `${this.tables[i][0]}.${this.tables[i][1]}`.toLowerCase().includes(q));
+    const label = ([schema, name]) => (schema && this.multiSchema ? `${schema}.${name}` : name);
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().px(12).pt(8).pb(4).gap(6).items_center()
+        .child(div().text_size(10).text_color(t.dim).child(q ? `Tables (${shown.length} of ${this.tables.length})` : `Tables (${this.tables.length})`)))
+      .when(this.tables.length > 8, el => el.child(div().px(10).pb(6)
+        .child(Input.new(this.tableFilter).h(26).px(8).items_center().border_1().border_color(t.border).bg(t.background).text_size(12))))
+      .child(div().id("tables-box").flex_1().min_h(0)
+        .on_size_change((size, cx) => { const h = Math.max(40, Math.floor(size.height / (Number(settings()?.zoom) || 1))); if (Math.abs(h - this.tablesHeight) > 2) { this.tablesHeight = h; cx.notify(); } })
+        .child(uniform_list("tables", shown.length, i => String(shown[i]), range => {
+          const out = [];
+          for (let k = range.start; k < range.end; k++) {
+            out.push(h_flex().h(24).px(12).gap(6).items_center().hover(s => s.bg(t.foreground + "0c"))
+              .child(div().text_size(10).text_color(t.dim).child("▦"))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(label(this.tables[shown[k]]))));
+          }
+          return out;
+        }).h(this.tablesHeight).w_full()
+          .on_item_click((key, cx) => {
+            const c = this.conn(), row = this.tables[Number(key)];
+            if (!c || !row) return;
+            const sql = previewSql(c.engine, c.engine === "sqlite" ? "" : row[0], row[1]);
+            this.sql.set_value(sql); this.runSql(sql, cx);
+          })));
+  }
+
+  formView(t) {
+    const f = this.form, c = { engine: f.engine };
+    // In a row, fields share its width; alone, a field takes the full width (and never grows downwards).
+    const field = (k, label, inRow = false) => v_flex().gap(4).when(inRow, el => el.flex_1().min_w(0)).when(!inRow, el => el.w_full())
+      .child(div().text_size(11).text_color(t.dim).child(label))
+      .child(Input.new(this.inputs[k]).h(30).px(8).items_center().border_1().border_color(t.border).bg(t.chrome).text_size(12));
+    const engines = h_flex().gap(4).children(Object.entries(ENGINES).map(([key, e]) => div().id(`eng-${key}`).px(10).py(5).text_size(12)
+      .cursor_pointer().border_1().border_color(f.engine === key ? COLORS[key] : t.border).bg(f.engine === key ? COLORS[key] + "22" : t.foreground + "00")
+      .text_color(f.engine === key ? t.foreground : t.muted).hover(s => s.text_color(t.foreground))
+      .on_click((_e, cx) => { if (!this.inputs.port.value().trim() || Number(this.inputs.port.value()) === ENGINES[f.engine].port) this.inputs.port.set_value(String(e.port || "")); f.engine = key; cx.notify(); })
+      .child(e.label)));
+    return v_flex().flex_1().min_w(0).h_full().p(18).gap(14).max_w(820)
+      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(f.id && this.conns().some(x => x.id === f.id) ? "Edit connection" : "New connection"))
+      .child(div().text_size(12).text_color(t.dim).child(`Only this space (${this.space?.name}) sees it. The password goes to the Keychain, never to a file or the kdesk repository.`))
+      .child(field("name", "Name"))
+      .child(engines)
+      .child(c.engine === "sqlite" ? field("file", "Database file (full path)")
+        : v_flex().gap(14)
+          .child(h_flex().gap(10).child(field("host", "Host", true)).child(field("port", "Port", true)))
+          .child(h_flex().gap(10).child(field("user", "User", true)).child(field("password", f.hasPassword ? "Password (saved; type to change)" : "Password", true)))
+          .child(h_flex().gap(10).child(field("database", c.engine === "oracle" ? "Service name" : "Database", true)).child(field("ssh", "SSH host (optional: tunnel through it)", true))))
+      .child(h_flex().id("prod").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { f.production = !f.production; cx.notify(); })
+        .child(div().size(14).border_1().border_color(f.production ? DANGER : t.border).bg(f.production ? DANGER : t.foreground + "00"))
+        .child(div().text_size(12).text_color(f.production ? DANGER : t.muted).child("Production: shown in red, and changes ask twice")))
+      .when(Boolean(f.note), el => el.child(div().text_size(12).text_color(/^Connected/.test(f.note) ? "#49cc90" : /…$/.test(f.note) ? t.dim : DANGER).child(f.note)))
+      .child(h_flex().gap(8)
+        .child(this.button("f-test", "Test", t, cx => this.saveForm(cx, true)))
+        .child(this.button("f-save", "Save", t, cx => this.saveForm(cx, false), true))
+        .child(div().flex_1())
+        .when(Boolean(f.id && this.conns().some(x => x.id === f.id)), el => el.child(this.button("f-delete", "Delete", t, cx => this.confirmDelete(this.conns().find(x => x.id === f.id), cx), false, true)))
+        .child(this.button("f-cancel", "Cancel", t, cx => { this.form = null; cx.notify(); })));
+  }
+
+  cell(v, t) {
+    if (v === null || v === undefined) return div().text_size(12).text_color(t.dim).child("NULL");
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return div().text_size(12).text_color(typeof v === "number" ? "#61affe" : t.foreground).child(s.length > 200 ? `${s.slice(0, 200)}…` : s);
+  }
+
+  // The rows to draw, as indexes into the result (new rows last, after its length).
+  order() {
+    const rows = this.result?.rows ?? [], idx = rows.map((_, i) => i);
+    const extra = this.pending.inserts.map((_, k) => rows.length + k);
+    if (!this.sort) return [...idx, ...extra];
+    const { col, dir } = this.sort;
+    return [...idx.sort((ia, ib) => {
+      const x = rows[ia][col], y = rows[ib][col];
+      if (x === y) return 0;
+      if (x === null) return 1; if (y === null) return -1;
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
+    }), ...extra];
+  }
+
+  grid(t) {
+    const r = this.result, order = this.order(), width = 50 + r.columns.length * COL, n = r.rows.length;
+    const changed = "#fca130", added = "#49cc90";
+    const header = h_flex().h(ROW + 4).flex_none().w(width).bg(t.chrome).border_b(1).border_color(t.border)
+      .child(div().w(50).flex_none())
+      .children(r.columns.map((name, i) => h_flex().id(`hd-${i}`).w(COL).flex_none().h_full().px(8).gap(4).items_center().border_l(1).border_color(t.border)
+        .cursor_pointer().hover(s => s.bg(t.foreground + "0c"))
+        .on_click((_e, cx) => { this.sort = this.sort?.col === i ? (this.sort.dir === 1 ? { col: i, dir: -1 } : null) : { col: i, dir: 1 }; cx.notify(); })
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(name))
+        .when(this.sort?.col === i, el => el.child(div().text_size(10).text_color(t.accent).child(this.sort.dir === 1 ? "▲" : "▼")))));
+    const body = uniform_list("rows", order.length, i => String(order[i]), range => {
+      const out = [];
+      for (let i = range.start; i < range.end; i++) {
+        const ri = order[i], isNew = ri >= n, deleted = this.pending.deletes.includes(ri), selected = this.selRow === ri;
+        const tint = deleted ? DANGER + "26" : isNew ? added + "1a" : selected ? t.accent + "1f" : i % 2 ? t.foreground + "05" : t.foreground + "00";
+        out.push(h_flex().h(ROW).w(width).items_center().border_b(1).border_color(t.border + "80").bg(tint)
+          .child(div().w(50).flex_none().px(8).text_size(11).text_color(deleted ? DANGER : isNew ? added : selected ? t.accent : t.dim)
+            .child(deleted ? "✕" : isNew ? "+" : String(ri + 1)))
+          .children(r.columns.map((_, j) => {
+            const dirty = !isNew && this.pending.edits[ri] && j in this.pending.edits[ri];
+            return div().w(COL).flex_none().h_full().px(8).flex().items_center().border_l(1).border_color(t.border + "80")
+              .overflow_hidden().bg(dirty ? changed + "2e" : t.foreground + "00").child(this.cell(this.shownValue(ri, j), t));
+          })));
+      }
+      return out;
+    }).h(this.gridHeight - (this.fields.length ? ROW + 8 : 0)).w(width)
+      .on_item_click((key, cx) => this.selectRow(Number(key), cx));
+    // The row editor: one input per column, right under its header, for the selected row.
+    const editor = this.fields.length ? h_flex().h(ROW + 8).w(width).items_center().bg(t.accent + "14").border_b(1).border_color(t.accent)
+      .child(div().w(50).flex_none().px(6).text_size(10).text_color(t.accent).child(this.selRow >= n ? "new" : `row ${this.selRow + 1}`))
+      .children(this.fields.map((state, j) => h_flex().w(COL).flex_none().h_full().px(3).gap(2).items_center().border_l(1).border_color(t.border)
+        .child(Input.new(state).flex_1().min_w(0).h(ROW).px(6).items_center().border_1().border_color(t.border).bg(t.background).text_size(12))
+        .child(div().id(`null-${j}`).px(3).text_size(9).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
+          .on_click((_e, cx) => { state.set_value(""); this.setValue(this.selRow, j, null, cx); }).child("NULL")))) : null;
+    return div().id("grid-x").flex_1().min_h(0).overflow_x_scrollbar()
+      .on_size_change((size, cx) => { const h = Math.max(60, Math.floor(size.height / (Number(settings()?.zoom) || 1)) - ROW - 6); if (Math.abs(h - this.gridHeight) > 2) { this.gridHeight = h; cx.notify(); } })
+      .child(v_flex().w(width).child(header).when(Boolean(editor), el => el.child(editor)).child(body));
+  }
+
+  resultView(t) {
+    if (this.busy) return div().p(14).text_size(12).text_color(t.dim).child("Running…");
+    if (this.error) return div().p(14).text_size(12).text_color(DANGER).child(this.error);
+    const r = this.result;
+    if (!r) return div().p(14).text_size(12).text_color(t.dim).child(this.conn() ? "Write SQL and Run (Cmd+Enter), or click a table." : "Choose or add a connection.");
+    const count = this.pendingCount(), c = this.conn();
+    const tool = (id, label, onClick, color) => div().id(id).h(24).px(8).flex().items_center().text_size(12).cursor_pointer()
+      .text_color(color ?? t.muted).hover(s => s.bg(t.foreground + "12").text_color(color ?? t.foreground)).on_click((_e, cx) => onClick(cx)).child(label);
+    const status = h_flex().h(36).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
+      .child(div().text_size(12).text_color(t.foreground).child(r.columns.length ? `${r.rows.length} ${r.rows.length === 1 ? "row" : "rows"}` : r.note))
+      .child(div().text_size(12).text_color(t.dim).child(`${r.ms} ms`))
+      .when(Boolean(this.editable), el => el.child(div().text_size(11).text_color(t.accent).child(`✎ ${this.editable.target.table}`)))
+      .when(Boolean(this.readOnly), el => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.readOnly)))
+      .when(Boolean(this.applyNote), el => el.child(div().min_w(0).truncate().text_size(11)
+        .text_color(/^(Saved|Copied)/.test(this.applyNote) ? "#49cc90" : DANGER).child(this.applyNote)))
+      .child(div().flex_1())
+      .when(Boolean(this.editable), el => el
+        .when(this.selRow === null || this.selRow === undefined, e => e.child(div().text_size(11).text_color(t.dim).child("Click a row to edit it")))
+        .child(tool("row-add", "+ Row", cx => this.addRow(cx)))
+        .when(this.selRow !== null && this.selRow !== undefined, e => e.child(tool("row-del", "Delete row", cx => this.deleteRow(cx), DANGER)))
+        .when(count > 0, e => e
+          .child(tool("discard", "Discard", cx => { this.resetPending(); cx.notify(); }))
+          .child(h_flex().id("save-changes").h(26).px(12).items_center().cursor_pointer().bg(c?.production ? DANGER : "#fca130")
+            .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg((c?.production ? DANGER : "#fca130") + "cc"))
+            .on_click((_e, cx) => this.startReview(cx)).child(`Save changes (${count})`))))
+      .when(r.columns.length > 0, el => el.child(tool("export", this.exporting ? "Export ▴" : "Export ▾", cx => { this.exporting = !this.exporting; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation())));
+    const exportMenu = v_flex().id("export-menu").absolute().top(36).right(12).w(230).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).py(4).bg(t.chrome).border_1().border_color(t.border)
+      .children(Object.entries(FORMATS).map(([f, label]) => h_flex().id(`x-${f}`).h(28).px(10).gap(6).items_center()
+        .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
+        .child(tool(`x-copy-${f}`, "Copy", cx => this.exportTo(f, "copy", cx)))
+        .child(tool(`x-save-${f}`, "Save", cx => this.exportTo(f, "save", cx)))));
+    return v_flex().relative().flex_1().min_h(0).track_focus(this.gridHandle)
+      .on_key_down((e, cx) => { if (e.key === "escape" && !this.modal && this.escape(cx)) cx.stop_propagation(); })
+      .child(status)
+      .when(Boolean(this.review), el => el.child(this.reviewView(t)))
+      .when(!this.review && r.columns.length > 0, el => el.child(this.grid(t)))
+      .when(Boolean(this.exporting), el => el.child(exportMenu));
+  }
+
+  // The SQL that will run, before it does.
+  reviewView(t) {
+    const rv = this.review, c = this.conn();
+    return v_flex().flex_1().min_h(0).p(14).gap(10)
+      .child(div().text_size(14).font_semibold().text_color(t.foreground).child(`Review ${rv.statements.length} ${rv.statements.length === 1 ? "change" : "changes"}`))
+      .child(div().text_size(12).text_color(t.dim).child("They run in one transaction: if any fails, none stays. First every changed or deleted row is counted; if one is gone or not unique, nothing runs."))
+      .when(Boolean(c?.production), el => el.child(div().p(8).text_size(12).text_color(DANGER).border_1().border_color(DANGER)
+        .child(rv.confirmed ? "PRODUCTION: confirm below, on the left, to run these changes." : "This is a PRODUCTION connection.")))
+      .child(v_flex().id("review-sql").flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6).bg(t.chrome).border_1().border_color(t.border)
+        .children(rv.statements.map((sql, i) => div().id(`rs-${i}`).text_size(12).text_color(t.foreground).child(`${sql};`))))
+      .child(h_flex().gap(8).justify_end()
+        .child(this.button("rv-cancel", "Cancel", t, cx => { this.review = null; cx.notify(); }))
+        .when(!rv.confirmed, el => el.child(this.button("rv-apply", this.busy ? "Applying…" : "Apply", t, cx => this.apply(cx), true, Boolean(c?.production)))))
+      .when(Boolean(rv.confirmed), el => el.child(h_flex().gap(8)
+        .child(this.button("rv-prod", this.busy ? "Applying…" : "Yes, apply to PRODUCTION", t, cx => this.apply(cx), true, true))));
+  }
+
+  render(cx) {
+    const t = theme();
+    if (checking() || !this.inputs) return div();
+    const c = this.conn();
+    return h_flex().id("db-root").relative().size_full().bg(t.background).text_color(t.foreground)
+      // A click anywhere else closes an open dropdown (the click still does what it does there).
+      .on_mouse_down("left", (_e, cx) => { if (this.scriptsOpen || this.exporting || this.connMenuId) { this.scriptsOpen = false; this.exporting = false; this.connMenuId = null; cx.notify(); } })
+      .child(this.sidebar(t))
+      .child(this.form ? this.formView(t) : v_flex().relative().flex_1().min_w(0).h_full()
+        .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
+          .when(Boolean(c), el => el
+            .child(div().w(8).h(8).bg(COLORS[c.engine]))
+            .child(div().text_size(13).font_semibold().text_color(c.production ? DANGER : t.foreground).child(c.name))
+            .child(div().text_size(11).text_color(t.dim).child(`${ENGINES[c.engine].label}${c.ssh ? ` · via ${c.ssh}` : ""}`))
+            .when(Boolean(c.production), e => e.child(div().px(6).text_size(10).text_color(DANGER).border_1().border_color(DANGER).child("PRODUCTION"))))
+          .child(div().flex_1())
+          .when(Boolean(c), el => el.child(this.button("edit-conn", "Edit connection", t, cx => this.openForm(c, cx))))
+          .child(h_flex().id("run").h(28).px(14).gap(6).items_center().cursor_pointer().bg(c ? t.accent : t.border)
+            .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg(t.accent + "d0"))
+            .on_click((_e, cx) => this.runSql(this.editorSql(), cx))
+            .child(svg("mods/omarchy-http/icons/send.svg").size(11)).child(this.busy ? "Running…" : "Run")))
+        .when(Boolean(c), el => el.child(this.fileBar(t)))
+        .child(div().id("sql-box").relative().h(170).flex_none().border_b(1).border_color(t.border)
+          // Cmd/Ctrl+Enter and Cmd/Ctrl+S are key bindings (init), so they reach here before the editor would turn the
+          // Enter into a new line over the selection.
+          .key_context("OmarchyDbSql")
+          .on_action("omarchy-db.run", (_e, cx) => this.runSql(this.editorSql(), cx))
+          .on_action("omarchy-db.save", (_e, cx) => this.saveScript(cx))
+          .child(Editor.new(this.sql).size_full())
+          .when(Boolean(c && this.scriptsOpen), el => el.child(this.scriptsMenu(t))))
+        .child(this.resultView(t)))
+      .when(Boolean(this.modal), el => el.child(this.modalView(t)));
+  }
+}
