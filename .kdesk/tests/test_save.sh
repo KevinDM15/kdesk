@@ -217,3 +217,42 @@ test_help_and_unknown_commands() {
   run kd restore --bogus
   assert_eq "$RC" 2
 }
+
+# The Spotify mod paints the accent with each cover (colors.accent in settings.json) and records it in shared.json;
+# kdesk saves the person's own accent instead, so songs are not changes. A hand-made accent is still saved.
+spotify_accent() { # spotify_accent <mine> [orig]
+  local orig=null
+  [ -n "${2:-}" ] && orig="\"$2\""
+  put .config/herdr-app/shared.json "{\"omarchy-spotify.accent\":{\"mine\":\"$1\",\"orig\":$orig}}"
+}
+settings_with_accent() { put .config/herdr-app/settings.json "{
+  \"theme\": \"graphite\",
+  \"colors\": {
+    \"accent\": \"$1\"
+  }
+}"; }
+
+test_save_keeps_the_own_accent_not_the_cover_one() {
+  fake_setup
+  kd init >/dev/null
+  settings_with_accent "#222222"
+  spotify_accent "#222222" "#111111"
+  kd save --yes >/dev/null || fail "save"
+  assert_contains "$(kgit show HEAD:.config/herdr-app/settings.json)" '"accent": "#111111"' "the own accent is saved"
+  settings_with_accent "#333333"
+  spotify_accent "#333333" "#111111"
+  assert_eq "$(kd status 2>&1)" "No changes since the last save." "a new cover is not a change"
+  settings_with_accent "#444444"
+  assert_contains "$(kd status 2>&1)" "settings.json" "an accent set by hand is a change"
+}
+
+test_save_without_an_own_accent_saves_none() {
+  fake_setup
+  kd init >/dev/null
+  settings_with_accent "#222222"
+  spotify_accent "#222222"
+  kd save --yes >/dev/null || fail "save"
+  assert_eq "$(kgit show HEAD:.config/herdr-app/settings.json)" '{
+  "theme": "graphite"
+}' "no colors block at all"
+}

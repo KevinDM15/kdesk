@@ -1,0 +1,2 @@
+# Attributes for the kdesk repository (repo.sh passes this file to git as core.attributesFile).
+.config/herdr-app/settings.json filter=herdr-accent

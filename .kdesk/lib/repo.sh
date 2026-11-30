@@ -2,9 +2,14 @@
 
 KDESK_GIT_DIR="$HOME/.kdesk.git"
 
+# settings.json goes through lib/accent-clean.sh: the accent the Spotify mod paints with each cover is not a change.
+KDESK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 repo_git() {
   git -C "$HOME" --git-dir="$KDESK_GIT_DIR" --work-tree="$HOME" \
-    -c core.quotePath=false -c core.excludesFile=/dev/null "$@"
+    -c core.quotePath=false -c core.excludesFile=/dev/null \
+    -c core.attributesFile="$KDESK_LIB/gitattributes" \
+    -c filter.herdr-accent.clean="/bin/bash '$KDESK_LIB/accent-clean.sh'" "$@"
 }
 
 repo_exists() { [ -f "$KDESK_GIT_DIR/HEAD" ]; }
