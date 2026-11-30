@@ -349,3 +349,40 @@ test_bootstrap_piped_into_bash_takes_the_url_and_asks_before_installing() {
   assert_not_contains "$(stub_log)" "curl " "no terminal means no"
   assert_not_contains "$OUT" "syntax error"
 }
+
+# After restoring, kdesk is put on the PATH in the profile of the person's shell, once.
+bootstrap_with_shell() { # bootstrap_with_shell <shell path>
+  saved_machine
+  new_home "$SANDBOX/fresh mac"
+  everything_installed
+  export KDESK_INTERACTIVE=1 SHELL="$1"
+  OUT="$(echo y | bootstrap "$SANDBOX/remote.git" 2>&1)" || fail "bootstrap: $OUT"
+}
+
+test_bootstrap_adds_kdesk_to_the_zsh_path_once() {
+  bootstrap_with_shell /bin/zsh
+  assert_contains "$(cat "$HOME/.zshrc")" 'export PATH="$HOME/.kdesk/bin:$PATH"'
+  assert_contains "$OUT" "~/.zshrc"
+  OUT="$(echo y | bootstrap "$SANDBOX/remote.git" 2>&1)" || fail "second bootstrap: $OUT"
+  assert_eq "$(grep -c '.kdesk/bin' "$HOME/.zshrc")" 1 "added once"
+}
+
+test_bootstrap_adds_kdesk_to_the_bash_path() {
+  bootstrap_with_shell /bin/bash
+  assert_contains "$(cat "$HOME/.bashrc")" 'export PATH="$HOME/.kdesk/bin:$PATH"'
+}
+
+test_bootstrap_adds_kdesk_to_the_fish_path() {
+  bootstrap_with_shell /usr/bin/fish
+  assert_contains "$(cat "$HOME/.config/fish/config.fish")" 'fish_add_path "$HOME/.kdesk/bin"'
+}
+
+test_bootstrap_leaves_a_profile_that_already_has_it() {
+  saved_machine
+  new_home "$SANDBOX/fresh mac"
+  everything_installed
+  printf '%s\n' '# mine' 'export PATH="$HOME/.kdesk/bin:$PATH"' >"$HOME/.zshrc"
+  export KDESK_INTERACTIVE=1 SHELL=/bin/zsh
+  OUT="$(echo y | bootstrap "$SANDBOX/remote.git" 2>&1)" || fail "bootstrap: $OUT"
+  assert_eq "$(cat "$HOME/.zshrc")" "$(printf '%s\n' '# mine' 'export PATH="$HOME/.kdesk/bin:$PATH"')" "untouched"
+}

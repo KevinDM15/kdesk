@@ -38,7 +38,13 @@ stayed on your computer, nothing fails, and the top bar shows "saved locally".
 2. Follow the steps: prerequisites, Homebrew, Herdr app and core, command line
    tools, Caskaydia Mono Nerd Font, optional extras (Claude Code, Docker), restore
    and a `herdr-app check` of your mods.
-3. Add kdesk to your shell profile: `export PATH="$HOME/.kdesk/bin:$PATH"`.
+3. Open a new terminal: the installer puts kdesk on your PATH in your shell's
+   profile (`~/.zshrc`, `~/.bashrc` or fish's `config.fish`), once. With another
+   shell it prints the line to add.
+
+On WSL, your setup runs in Herdr for Linux inside WSL, which opens as a Windows
+window through WSLg (`herdr-app` from WSL). A Herdr installed on Windows cannot
+run these mods, which use Linux commands, and stays as it is.
 
 If you copied your notes folder over (see [Notes](#notes)), quit Herdr before
 restoring so they can be merged. If it was open, quit it and run `kdesk restore`.

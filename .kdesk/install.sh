@@ -128,6 +128,32 @@ clone_repository() {
   die "could not clone $url"
 }
 
+# Puts kdesk on the PATH in the profile of the person's shell ($SHELL), once: a profile that already mentions
+# .kdesk/bin is left as it is. An unknown shell gets the line to add by hand.
+add_to_path() {
+  local profile line
+  case "$(basename "${SHELL:-}")" in
+    zsh) profile="$HOME/.zshrc" line='export PATH="$HOME/.kdesk/bin:$PATH"' ;;
+    bash) profile="$HOME/.bashrc" line='export PATH="$HOME/.kdesk/bin:$PATH"' ;;
+    fish) profile="$HOME/.config/fish/config.fish" line='fish_add_path "$HOME/.kdesk/bin"' ;;
+    *)
+      say 'Add kdesk to your shell profile: export PATH="$HOME/.kdesk/bin:$PATH"'
+      return 0
+      ;;
+  esac
+  local shown="~${profile#"$HOME"}"
+  if [ -f "$profile" ] && grep -q '\.kdesk/bin' "$profile"; then
+    say "kdesk is already on your PATH ($shown)."
+    return 0
+  fi
+  mkdir -p "$(dirname "$profile")" &&
+    printf '\n# kdesk\n%s\n' "$line" >>"$profile" || {
+    say "Could not write $shown. Add this line to it: $line"
+    return 0
+  }
+  say "Added kdesk to your PATH in $shown. Open a new terminal to use it."
+}
+
 # The installer runs from a temporary copy of the tooling: HOME is only written
 # by the restore step, which backs up whatever it replaces.
 run_installer() {
@@ -138,7 +164,7 @@ run_installer() {
   /bin/bash "$BOOT_TMP/.kdesk/bin/kdesk" install
   status=$?
   if [ -f "$HOME/.kdesk/bin/kdesk" ]; then
-    say 'Add kdesk to your shell profile: export PATH="$HOME/.kdesk/bin:$PATH"'
+    add_to_path
   else
     say "Your files were not restored. Run this again when you are ready."
   fi

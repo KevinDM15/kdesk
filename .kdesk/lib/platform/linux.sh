@@ -102,3 +102,7 @@ platform_docker_installed() { command -v docker >/dev/null 2>&1; }
 platform_docker_plan() { echo "run $(manifest_packages script docker | awk '{print $2}') (asks first)"; }
 
 platform_docker_install() { remote_run_script docker; }
+
+# Before and after installing Herdr: nothing to add here (WSL explains where its Herdr runs).
+platform_herdr_before() { :; }
+platform_herdr_after() { :; }

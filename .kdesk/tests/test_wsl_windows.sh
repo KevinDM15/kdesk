@@ -27,14 +27,34 @@ test_wsl_warns_about_herdr_on_windows() {
   assert_contains "$OUT" "not to the Windows one"
 }
 
-test_wsl_asks_before_a_second_herdr_and_no_skips_it() {
+test_wsl_installs_linux_herdr_after_the_download_question() {
+  wsl
+  windows_herdr
+  without herdr-app hc
+  install_answering 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n'
+  assert_not_contains "$OUT" "anyway?" "no extra question on top of the download one"
+  assert_contains "$OUT" "Download it and run it with"
+  assert_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
+  assert_contains "$OUT" "open it from WSL with: herdr-app"
+}
+
+test_wsl_no_to_the_download_skips_herdr() {
   wsl
   windows_herdr
   without herdr-app hc
   install_answering 'n\nn\nn\nn\nn\nn\nn\nn\n'
-  assert_contains "$OUT" "Install Herdr for Linux inside WSL anyway?"
   assert_not_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
   assert_contains "$OUT" "Herdr app and core"
+}
+
+test_wsl_without_wslg_says_how_to_get_it() {
+  wsl
+  windows_herdr
+  without herdr-app hc
+  export KDESK_WSLG_DIR="$SANDBOX/no-wslg"
+  unset WAYLAND_DISPLAY DISPLAY
+  install_answering 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n'
+  assert_contains "$OUT" "wsl --update"
 }
 
 test_wsl_without_windows_herdr_says_nothing() {

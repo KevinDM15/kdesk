@@ -47,3 +47,7 @@ platform_docker_installed() {
 platform_docker_plan() { echo "brew install --cask $(manifest_packages docker-cask)"; }
 
 platform_docker_install() { brew_require && brew install --cask "$(manifest_packages docker-cask)"; }
+
+# Before and after installing Herdr: nothing to add here (WSL explains where its Herdr runs).
+platform_herdr_before() { :; }
+platform_herdr_after() { :; }
