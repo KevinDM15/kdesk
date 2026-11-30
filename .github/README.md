@@ -44,7 +44,8 @@ stayed on your computer, nothing fails, and the top bar shows "saved locally".
 
 On WSL, your setup runs in Herdr for Linux inside WSL, which opens as a Windows
 window through WSLg (`herdr-app` from WSL). A Herdr installed on Windows cannot
-run these mods, which use Linux commands, and stays as it is.
+run these mods, which use Linux commands, and stays as it is. Its download still
+asks first, but there Enter means yes (`[Y/n]`).
 
 If you copied your notes folder over (see [Notes](#notes)), quit Herdr before
 restoring so they can be merged. If it was open, quit it and run `kdesk restore`.

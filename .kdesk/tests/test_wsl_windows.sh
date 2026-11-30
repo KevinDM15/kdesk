@@ -74,3 +74,19 @@ test_linux_and_macos_never_look_for_windows() {
   run kd install --dry-run
   assert_not_contains "$OUT" "installed on Windows"
 }
+
+test_wsl_enter_installs_linux_herdr() {
+  wsl
+  windows_herdr
+  without herdr-app hc
+  install_answering '\n\n\n\n\n\n\n\n\n\n\n\n'
+  assert_contains "$OUT" "[Y/n]" "Herdr's question says yes is the default"
+  assert_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
+}
+
+test_linux_enter_still_means_no_for_herdr() {
+  export KDESK_PLATFORM=linux KDESK_ARCH=x86_64 KDESK_PKG_MANAGER=apt STUB_DPKG_EXIT=0
+  without herdr-app hc
+  install_answering '\n\n\n\n\n\n\n\n\n\n\n\n'
+  assert_not_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
+}

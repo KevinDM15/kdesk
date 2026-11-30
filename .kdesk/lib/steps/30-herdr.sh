@@ -28,6 +28,6 @@ step_run() {
     return 1
   fi
   platform_herdr_before
-  remote_run_script "$(herdr_script)" || return   # asks before downloading
+  remote_run_script "$(herdr_script)" "$(platform_herdr_answer)" || return   # asks before downloading
   platform_herdr_after
 }

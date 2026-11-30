@@ -21,20 +21,22 @@ ui_warn() { printf 'warning: %s\n' "$*" >&2; }
 ui_error() { printf 'error: %s\n' "$*" >&2; }
 
 # ui_confirm <question>: succeeds only on an explicit yes. No terminal means no.
+# ui_confirm <question> [yes]: asks; "yes" makes Enter mean yes ([Y/n]). Without a terminal the answer is no.
 ui_confirm() {
-  local answer
+  local answer default="${2:-no}"
   if ! ui_interactive; then
     ui_info "$1 -> no (not an interactive terminal)"
     return 1
   fi
   if ui_use_gum; then
-    gum confirm --default=false "$1"
+    gum confirm --default="$([ "$default" = yes ] && echo true || echo false)" "$1"
     return
   fi
-  printf '%s [y/N] ' "$1"
+  if [ "$default" = yes ]; then printf '%s [Y/n] ' "$1"; else printf '%s [y/N] ' "$1"; fi
   read -r answer || return 1
   case "$answer" in
     y | Y | yes | YES) return 0 ;;
+    "") [ "$default" = yes ] ;;
     *) return 1 ;;
   esac
 }

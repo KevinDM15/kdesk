@@ -51,3 +51,5 @@ platform_docker_install() { brew_require && brew install --cask "$(manifest_pack
 # Before and after installing Herdr: nothing to add here (WSL explains where its Herdr runs).
 platform_herdr_before() { :; }
 platform_herdr_after() { :; }
+# The default answer to Herdr's download question: no, as for every other one.
+platform_herdr_answer() { echo no; }

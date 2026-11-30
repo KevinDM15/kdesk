@@ -30,6 +30,8 @@ platform_herdr_before() {
   wsl_wslg_ready ||
     ui_warn "WSLg was not found: Herdr for Linux needs it to show its window. On Windows run: wsl --update (then restart WSL)."
 }
+# On WSL the setup needs Herdr for Linux, so Enter means yes to its download (it still asks, with the URL).
+platform_herdr_answer() { echo yes; }
 platform_herdr_after() { ui_info "Herdr for Linux is installed: open it from WSL with: herdr-app"; }
 
 platform_docker_plan() { echo "ask you to enable Docker Desktop's WSL integration on Windows"; }

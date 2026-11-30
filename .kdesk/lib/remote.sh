@@ -9,7 +9,7 @@ remote_run_script() {
     return 1
   fi
   ui_info "Remote install script: $url"
-  ui_confirm "Download it and run it with $interpreter?" || return 2
+  ui_confirm "Download it and run it with $interpreter?" "${2:-no}" || return 2
   tmp_init || return 1
   # Downloading first means a cut connection never runs half a script.
   curl -fsSL "$url" -o "$KDESK_TMP/$1.sh" || {
