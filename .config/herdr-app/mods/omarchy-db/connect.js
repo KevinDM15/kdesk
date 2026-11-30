@@ -14,8 +14,17 @@ export const ENGINES = {
 const SERVICE = "herdr-db";
 const enc = encodeURIComponent;
 
-// The usql URL. `password` "__PW__" leaves a placeholder the script fills; `localPort`: through a tunnel.
-export function dsn(c, password = "", localPort = 0) {
+// Production sessions are read-only in the database itself, for every transaction (readonly.js explains the layers).
+const READ_ONLY_PARAM = { postgres: "default_transaction_read_only=on", mysql: "transaction_read_only=1", sqlite: "_query_only=1" };
+
+// The usql URL. `password` "__PW__" leaves a placeholder the script fills; `localPort`: through a tunnel; `readOnly`:
+// a production connection.
+export function dsn(c, password = "", localPort = 0, readOnly = false) {
+  const url = baseDsn(c, password, localPort), param = readOnly ? READ_ONLY_PARAM[c.engine] : null;
+  return param ? `${url}${url.includes("?") ? "&" : "?"}${param}` : url;
+}
+
+function baseDsn(c, password, localPort) {
   if (c.engine === "sqlite") return `sqlite:${c.file}`;
   const host = localPort ? "127.0.0.1" : c.host;
   const port = localPort || c.port || ENGINES[c.engine].port;
@@ -50,7 +59,7 @@ export const keychainArgs = (action, id) => (action === "find"
   : ["delete-generic-password", "-s", SERVICE, "-a", id]);
 
 // $1 connection id, $2 usql URL with __PW__ where the password goes (or none), $3 the SQL, $4 output flag (-J/-C),
-// $5 "1" to run it all as one transaction: usql's \\begin/\\commit hold one connection, and ON_ERROR_STOP ends the
+// $5 "ro" for a read-only transaction (same shape, \\begin -read-only); "1" to run it all as one transaction: usql's \\begin/\\commit hold one connection, and ON_ERROR_STOP ends the
 // run at the first error, before \\commit, so the connection closes and the database rolls it all back (usql -1 and a
 // plain BEGIN do not: usql spreads statements over several connections and carries on after an error). Every byte of the password is percent-encoded, so any character works.
 const SCRIPT = `umask 077
@@ -65,8 +74,9 @@ case $url in *__PW__*)
   url=$(printf %s "$url" | sed "s|__PW__|$e|") ;;
 esac
 sql=$3 fmt=$4 single=$5
-if [ "$single" = 1 ]; then
-  { printf '\\\\connect %s\\n\\\\begin\\n' "$url"; printf '%s\\n' "$sql"; printf '\\\\commit\\n'; } > "$d/q.sql"
+if [ "$single" = 1 ] || [ "$single" = ro ]; then
+  begin='\\begin'; [ "$single" = ro ] && begin='\\begin -read-only'   # printf's %s keeps it as is: one backslash
+  { printf '\\\\connect %s\\n%s\\n' "$url" "$begin"; printf '%s\\n' "$sql"; printf '\\\\commit\\n'; } > "$d/q.sql"
   set -- -v ON_ERROR_STOP=1 -X -q -w "$fmt" -f "$d/q.sql"
 else
   { printf '\\\\connect %s\\n' "$url"; printf '%s\\n' "$sql"; } > "$d/q.sql"
@@ -77,8 +87,9 @@ usql "$@"`;
 // [program, args] to run `sql` on connection `c` (its URL already pointing at a tunnel when there is one).
 // usql runs a statement read from a file only once it sees its `;`: one is added when the SQL has none.
 export const withSemicolon = sql => { const t = String(sql).trimEnd(); return !t || t.endsWith(";") ? t : `${t};`; };
-export const queryScript = ({ id, url, sql = "", format = "json", single = false }) =>
-  ["sh", ["-c", SCRIPT, "sh", id, url, withSemicolon(sql), format === "csv" ? "-C" : "-J", single ? "1" : "0"]];
+// readOnly: inside a read-only transaction (production on PostgreSQL/MySQL), so the database refuses any write.
+export const queryScript = ({ id, url, sql = "", format = "json", single = false, readOnly = false }) =>
+  ["sh", ["-c", SCRIPT, "sh", id, url, withSemicolon(sql), format === "csv" ? "-C" : "-J", single ? "1" : readOnly ? "ro" : "0"]];
 
 // Stored as base64: the Keychain answers non-ASCII passwords (ñ, emoji) in hex, base64 is always plain ASCII. The query
 // script decodes it. UTF-8 bytes, encoded here because the mod's runtime has neither btoa nor Buffer.

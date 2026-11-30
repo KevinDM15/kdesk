@@ -6,15 +6,18 @@ import { View, div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, EditorState, Editor, ScrollHandle, Scrollbar } from "gpui-base";
 import { exec, run, home, appHome, props, shared, setShared, readTextFile, writeTextFile, spaces, panes, focused, settings, theme, checking } from "herdr";
 import { ENGINES, dsn, tunnelEnsure, tunnelEnd, queryScript, keychainArgs, keychainAddLine, secretToolContent, KEYCHAIN_STORE, PRIVATE_DIR, keychainCopy } from "./connect.js";
-import { spaceKey, upsert, removeConn, validate, newId, cloneConn } from "./store.js";
+import { spaceKey, upsert, removeConn, validate, newId, cloneConn, colorOf, CONN_COLORS, ENGINE_COLORS } from "./store.js";
 import { scriptFile, scriptsDir, listScriptsArgs, sqlToRun } from "./scripts.js";
+import { productionGuard, readOnlyTx } from "./readonly.js";
 import { tablesSql, previewSql } from "./schema.js";
 import { parseResult } from "./result.js";
 import { editableTarget, pkSql, changeStatements, checkSql, touchedRows, editBlocker } from "./edit.js";
 import { exportAs, FORMATS, EXTENSIONS } from "./export.js";
 
 const DANGER = "#f93e3e";
-const COLORS = { postgres: "#61affe", mysql: "#fca130", sqlserver: "#b48cff", oracle: "#f93e3e", sqlite: "#49cc90" };
+const COLORS = ENGINE_COLORS;
+// A connection's mark: its engine's icon, in the connection's own color.
+const connIcon = (c, size = 14) => svg(`mods/omarchy-db/icons/${c.engine}.svg`).size(size).flex_none().text_color(colorOf(c));
 const ROW = 26, COL = 170;
 const CONN_ROW = 31, CONN_BOX = 7 * CONN_ROW;   // a connection row (30 + its divider); the list box shows 7, then scrolls
 const FIELDS = ["name", "host", "port", "user", "password", "database", "file", "ssh"];
@@ -86,11 +89,14 @@ export default class Db extends View {
     return Number(r.stdout.trim());
   }
 
+  // Every query of the panel goes through here: on a production connection only reads run (readonly.js).
   async query(c, sql, single = false) {
+    const stop = productionGuard(c, sql, single);
+    if (stop) throw new Error(stop);
     const port = await this.tunnel(c);
-    const url = dsn(c, c.hasPassword ? "__PW__" : "", port);
+    const url = dsn(c, c.hasPassword ? "__PW__" : "", port, Boolean(c.production));
     const started = Date.now();
-    const r = await exec(...queryScript({ id: c.id, url, sql, single }), { timeout: 300000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+    const r = await exec(...queryScript({ id: c.id, url, sql, single, readOnly: !single && readOnlyTx(c) }), { timeout: 300000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
     if (r.code !== 0) throw new Error((r.stderr || r.stdout || "The query failed").trim().replace(/^error: /, "").split("\n").slice(-3).join("\n"));
     return { ...parseResult(r.stdout), ms: Date.now() - started };
   }
@@ -122,6 +128,7 @@ export default class Db extends View {
     this.editable = null; this.readOnly = null;
     const target = editableTarget(sql), r = this.result;
     if (!r?.columns?.length) return;
+    if (c.production) { this.readOnly = "Read-only: production. Only DEV connections can change data"; return; }
     if (!target) { this.readOnly = "Read-only: the query is not a plain SELECT from one table"; return; }
     const pk = (await this.query(c, pkSql(c.engine, target.schema, target.table)).catch(() => ({ rows: [] }))).rows.map(row => String(row[0]));
     if (!pk.length) { this.readOnly = `Read-only: ${target.table} has no primary key`; return; }
@@ -280,7 +287,7 @@ export default class Db extends View {
 
   openForm(c, cx) {
     const base = c ?? { engine: "postgres", ssh: this.space?.machine ?? "" };
-    this.form = { id: c?.id ?? null, engine: base.engine, production: Boolean(base.production), note: null, hasPassword: Boolean(c?.hasPassword) };
+    this.form = { id: c?.id ?? null, engine: base.engine, production: Boolean(base.production), note: null, hasPassword: Boolean(c?.hasPassword), color: c?.color ?? null };
     for (const k of FIELDS) this.inputs[k].set_value(k === "password" ? "" : String(base[k] ?? (k === "port" && !c ? ENGINES[base.engine].port || "" : "")));
     this.inputs.password.set_masked(true);
     cx.notify();
@@ -288,7 +295,7 @@ export default class Db extends View {
 
   formConn() {
     const v = k => this.inputs[k].value().trim();
-    const c = { id: this.form.id ?? newId(), name: v("name"), engine: this.form.engine, production: this.form.production };
+    const c = { id: this.form.id ?? newId(), name: v("name"), engine: this.form.engine, production: this.form.production, ...(this.form.color ? { color: this.form.color } : {}) };
     if (c.engine === "sqlite") c.file = v("file");
     else Object.assign(c, { host: v("host"), port: v("port") ? Number(v("port")) : ENGINES[c.engine].port, user: v("user"), database: v("database"), ssh: v("ssh") });
     return c;
@@ -589,7 +596,7 @@ export default class Db extends View {
           .border_l(2).border_color(c.id === this.sel ? t.accent : t.foreground + "00")
           .bg(c.id === this.sel ? t.foreground + "12" : t.foreground + "00").hover(s => s.bg(t.foreground + "0c"))
           .on_click((_e, cx) => this.choose(c.id, cx))
-          .child(div().w(8).h(8).flex_none().bg(COLORS[c.engine]))
+          .child(connIcon(c))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.id === this.sel ? t.foreground : t.muted).child(c.name))
           .when(Boolean(c.production), el => el.child(div().px(4).text_size(9).text_color(DANGER).border_1().border_color(DANGER).child("PROD")))
           .when(Boolean(c.ssh), el => el.child(div().text_size(10).text_color(t.dim).child("ssh")))
@@ -653,6 +660,16 @@ export default class Db extends View {
       .child(div().text_size(12).text_color(t.dim).child(`Only this space (${this.space?.name}) sees it. The password goes to the Keychain, never to a file or the kdesk repository.`))
       .child(field("name", "Name"))
       .child(engines)
+      // Its color: the engine's own unless one is picked here.
+      .child(h_flex().gap(8).items_center()
+        .child(div().text_size(11).text_color(t.dim).child("Color"))
+        .child(connIcon({ engine: f.engine, color: f.color }, 16))
+        .children(CONN_COLORS.map((col, i) => div().id(`col-${i}`).size(18).flex_none().rounded(9).cursor_pointer().bg(col)
+          .border_2().border_color(f.color === col ? t.foreground : col).hover(s => s.border_color(t.foreground))
+          .on_click((_e, cx) => { f.color = f.color === col ? null : col; cx.notify(); })))
+        .child(div().id("col-auto").px(8).h(20).flex().items_center().cursor_pointer().text_size(11).border_1()
+          .border_color(f.color ? t.border : t.accent).text_color(f.color ? t.dim : t.foreground).hover(s => s.text_color(t.foreground))
+          .on_click((_e, cx) => { f.color = null; cx.notify(); }).child("Engine")))
       .child(c.engine === "sqlite" ? field("file", "Database file (full path)")
         : v_flex().gap(14)
           .child(h_flex().gap(10).child(field("host", "Host", true)).child(field("port", "Port", true)))
@@ -660,7 +677,7 @@ export default class Db extends View {
           .child(h_flex().gap(10).child(field("database", c.engine === "oracle" ? "Service name" : "Database", true)).child(field("ssh", "SSH host (optional: tunnel through it)", true))))
       .child(h_flex().id("prod").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { f.production = !f.production; cx.notify(); })
         .child(div().size(14).border_1().border_color(f.production ? DANGER : t.border).bg(f.production ? DANGER : t.foreground + "00"))
-        .child(div().text_size(12).text_color(f.production ? DANGER : t.muted).child("Production: shown in red, and changes ask twice")))
+        .child(div().text_size(12).text_color(f.production ? DANGER : t.muted).child("Production: read-only. Nothing here can change its data; only DEV connections can")))
       .when(Boolean(f.note), el => el.child(div().text_size(12).text_color(/^Connected/.test(f.note) ? "#49cc90" : /…$/.test(f.note) ? t.dim : DANGER).child(f.note)))
       .child(h_flex().gap(8)
         .child(this.button("f-test", "Test", t, cx => this.saveForm(cx, true)))
@@ -796,7 +813,7 @@ export default class Db extends View {
       .child(this.form ? this.formView(t) : v_flex().relative().flex_1().min_w(0).h_full()
         .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
           .when(Boolean(c), el => el
-            .child(div().w(8).h(8).bg(COLORS[c.engine]))
+            .child(connIcon(c, 15))
             .child(div().text_size(13).font_semibold().text_color(c.production ? DANGER : t.foreground).child(c.name))
             .child(div().text_size(11).text_color(t.dim).child(`${ENGINES[c.engine].label}${c.ssh ? ` · via ${c.ssh}` : ""}`))
             .when(Boolean(c.production), e => e.child(div().px(6).text_size(10).text_color(DANGER).border_1().border_color(DANGER).child("PRODUCTION"))))

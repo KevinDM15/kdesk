@@ -44,6 +44,10 @@ test("one tunnel per connection, shared by every tab: reused while alive, opened
   ssh.done();
 });
 
+test("a read-only run wraps the SQL in a read-only transaction that stops at the first error", () => {
+  assert.match(dryRun(false, true), /^ARGS:-v ON_ERROR_STOP=1 -X -q -w -J -f \S+\/q\.sql\n\\connect pgx:\/\/a@h\/db\n\\begin -read-only\nSELECT 1;\n\\commit\n$/);
+});
+
 test("the query script never has the password or the SQL in its arguments", () => {
   const url = dsn(base, "__PW__");
   const [cmd, args] = queryScript({ id: "c1", url, sql: "select 1", format: "json" });
@@ -58,10 +62,10 @@ test("the query script never has the password or the SQL in its arguments", () =
 });
 
 // Runs the real script with a stand-in usql that prints its arguments and the file it was given.
-function dryRun(single) {
+function dryRun(single, readOnly = false) {
   const dir = mkdtempSync(join(tmpdir(), "herdr-db-test-"));
   writeFileSync(join(dir, "usql"), '#!/bin/sh\nprintf "ARGS:%s\\n" "$*"; for a; do f=$a; done; cat "$f"\n', { mode: 0o755 });
-  const [cmd, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "SELECT 1", single });
+  const [cmd, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "SELECT 1", single, readOnly });
   const out = execFileSync(cmd, args, { env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, TMPDIR: dir }, encoding: "utf8" });
   rmSync(dir, { recursive: true, force: true });
   return out;
@@ -78,7 +82,7 @@ test("changes run in one transaction that stops at the first error, so a failure
   const [, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "UPDATE t SET a = 1; DELETE FROM t WHERE id = 2", single: true });
   assert.equal(args.at(-1), "1");
   assert.match(args[1], /ON_ERROR_STOP=1/);
-  assert.match(args[1], /\\\\begin/);
+  assert.match(args[1], /\\begin/);
   assert.match(args[1], /\\\\commit/);
   assert.doesNotMatch(args[1], /set -- -1/, "usql -1 does not roll back on failure");
 });
@@ -88,7 +92,7 @@ test("Keychain items are per connection, under one service name", () => {
   assert.deepEqual(keychainArgs("delete", "c1"), ["delete-generic-password", "-s", "herdr-db", "-a", "c1"]);
 });
 
-import { spaceKey, upsert, removeConn, validate, newId } from "../../.config/herdr-app/mods/omarchy-db/store.js";
+import { spaceKey, upsert, removeConn, validate, newId, colorOf, CONN_COLORS, ENGINE_COLORS } from "../../.config/herdr-app/mods/omarchy-db/store.js";
 import { tablesSql, previewSql, quoteIdent } from "../../.config/herdr-app/mods/omarchy-db/schema.js";
 import { parseResult } from "../../.config/herdr-app/mods/omarchy-db/result.js";
 
@@ -140,4 +144,19 @@ test("a statement without its ; still runs", () => {
   assert.equal(withSemicolon("select 1"), "select 1;");
   assert.equal(withSemicolon("select 1;  \n"), "select 1;");
   assert.equal(withSemicolon(""), "");
+});
+
+test("each connection shows its engine's icon in a color of its own: chosen from the palette, else its engine's", () => {
+  assert.equal(colorOf({ engine: "mysql" }), ENGINE_COLORS.mysql);
+  assert.equal(colorOf({ engine: "mysql", color: CONN_COLORS[0] }), CONN_COLORS[0]);
+  assert.equal(validate({ name: "a", engine: "mysql", host: "h", user: "u", color: "#49cc90" }), null);
+  assert.equal(validate({ name: "a", engine: "mysql", host: "h", user: "u", color: "red; x" }), "Choose a color from the list");
+  assert.ok(CONN_COLORS.length >= 6 && CONN_COLORS.every(c => /^#[0-9a-f]{6}$/i.test(c)));
+});
+
+test("a production URL opens a read-only session, so even after a COMMIT nothing can write", () => {
+  assert.equal(dsn(base, "", 0, true), "pgx://ana@dbhost:5432/shop?default_transaction_read_only=on");
+  assert.equal(dsn({ ...base, engine: "mysql", port: 3306 }, "", 0, true), "mysql://ana@dbhost:3306/shop?transaction_read_only=1");
+  assert.equal(dsn({ engine: "sqlite", file: "/x/app.db" }, "", 0, true), "sqlite:/x/app.db?_query_only=1");
+  assert.equal(dsn(base, ""), "pgx://ana@dbhost:5432/shop", "DEV connections are unchanged");
 });

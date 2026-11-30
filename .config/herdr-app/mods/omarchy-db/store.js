@@ -17,6 +17,11 @@ export function cloneConn(list, c) {
   return { ...c, id: newId(), name };
 }
 
+// Each engine's own color (its icon's when the connection has none), and the palette a connection can choose from.
+export const ENGINE_COLORS = { postgres: "#61affe", mysql: "#fca130", sqlserver: "#b48cff", oracle: "#f93e3e", sqlite: "#49cc90" };
+export const CONN_COLORS = ["#49cc90", "#61affe", "#b48cff", "#fca130", "#f93e3e", "#2ec4b6", "#ff6fae", "#f2d45c", "#9aa5b1"];
+export const colorOf = c => (c.color && CONN_COLORS.includes(c.color) ? c.color : ENGINE_COLORS[c.engine] ?? "#9aa5b1");
+
 export const removeConn = (list, id) => list.filter(c => c.id !== id);
 
 // null when it can be saved, else what to fix.
@@ -24,6 +29,7 @@ export function validate(c) {
   if ("password" in c) return "internal: a password must not be stored with the connection";
   if (!String(c.name ?? "").trim()) return "Give it a name";
   if (!ENGINES[c.engine]) return "Choose the database";
+  if (c.color !== undefined && c.color !== null && !CONN_COLORS.includes(c.color)) return "Choose a color from the list";
   if (c.engine === "sqlite") return String(c.file ?? "").trim() ? null : "The database file is missing";
   if (!String(c.host ?? "").trim()) return "Host is missing";
   if (!String(c.user ?? "").trim()) return "User is missing";
