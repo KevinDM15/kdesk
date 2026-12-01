@@ -19,7 +19,8 @@ const COLORS = ENGINE_COLORS;
 // A connection's mark: its engine's icon, in the connection's own color.
 const connIcon = (c, size = 14) => svg(`mods/omarchy-db/icons/${c.engine}.svg`).size(size).flex_none().text_color(colorOf(c));
 const ROW = 26, COL = 170;
-const CONN_ROW = 31, CONN_BOX = 7 * CONN_ROW;   // a connection row (30 + its divider); the list box shows 7, then scrolls
+const CONN_ROW = 31, CONN_BOX = 7 * CONN_ROW;
+const EDITOR_MIN = 80, RESULTS_MIN = 120;     // px the SQL editor and the results always keep   // a connection row (30 + its divider); the list box shows 7, then scrolls
 const FIELDS = ["name", "host", "port", "user", "password", "database", "file", "ssh"];
 
 export default class Db extends View {
@@ -45,6 +46,9 @@ export default class Db extends View {
     // The open script: its file name (null: not saved yet) and the text it had when opened or saved.
     this.script = { name: null, text: "" }; this.scripts = []; this.scriptsOpen = false;
     this.connMenuId = null; this.connScroll = ScrollHandle.new();   // the connection whose ⋯ menu is open
+    // The SQL editor's height: dragged on the line under it, remembered on this computer.
+    this.editorHeight = 240; this.split = null; this.mainHeight = 0;
+    try { const h = Number(localStorage.getItem("omarchy-db.editor-height")); if (h >= EDITOR_MIN) this.editorHeight = h; } catch {}
     this.sql = EditorState.new({ language: "sql", value: "", font_family: settings().font_family,
       syntax: { keyword: theme().ansi5, string: theme().ansi2, comment: theme().dim, function: theme().ansi4, type: theme().ansi3, number: theme().ansi1, constant: theme().ansi6 } });
     this.inputs = Object.fromEntries(FIELDS.map(k => [k, InputState.new({ placeholder: "" })]));
@@ -582,6 +586,23 @@ export default class Db extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); this.deleteScript(name, cx); }).child("✕")))));
   }
 
+  // While the line under the editor is held: the editor follows the pointer, both sides keeping their minimum.
+  dragSplit(e, cx) {
+    if (!this.split) return;
+    if (e.pressed_button !== "left") return this.endSplit(cx);   // released outside the window
+    const zoom = Number(settings()?.zoom) || 1;
+    const max = Math.max(EDITOR_MIN, (this.mainHeight || 600) - RESULTS_MIN - 80);
+    const h = Math.round(Math.min(max, Math.max(EDITOR_MIN, this.split.h + (e.position.y - this.split.y) / zoom)));
+    if (h !== this.editorHeight) { this.editorHeight = h; cx.notify(); }
+  }
+
+  endSplit(cx) {
+    if (!this.split) return;
+    this.split = null;
+    try { localStorage.setItem("omarchy-db.editor-height", String(this.editorHeight)); } catch {}
+    cx.notify();
+  }
+
   sidebar(t) {
     const list = this.conns();
     const menu = this.connMenuView(t);
@@ -810,7 +831,10 @@ export default class Db extends View {
       // A click anywhere else closes an open dropdown (the click still does what it does there).
       .on_mouse_down("left", (_e, cx) => { if (this.scriptsOpen || this.exporting || this.connMenuId) { this.scriptsOpen = false; this.exporting = false; this.connMenuId = null; cx.notify(); } })
       .child(this.sidebar(t))
-      .child(this.form ? this.formView(t) : v_flex().relative().flex_1().min_w(0).h_full()
+      .child(this.form ? this.formView(t) : v_flex().id("db-main").relative().flex_1().min_w(0).h_full()
+        .on_size_change((size, cx) => { this.mainHeight = size.height / (Number(settings()?.zoom) || 1); cx.notify(); })
+        .on_window_mouse_move((e, cx) => this.dragSplit(e, cx))
+        .on_window_mouse_up("left", (_e, cx) => this.endSplit(cx))
         .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
           .when(Boolean(c), el => el
             .child(connIcon(c, 15))
@@ -824,7 +848,7 @@ export default class Db extends View {
             .on_click((_e, cx) => this.runSql(this.editorSql(), cx))
             .child(svg("mods/omarchy-http/icons/send.svg").size(11)).child(this.busy ? "Running…" : "Run")))
         .when(Boolean(c), el => el.child(this.fileBar(t)))
-        .child(div().id("sql-box").relative().h(170).flex_none().border_b(1).border_color(t.border)
+        .child(div().id("sql-box").relative().h(this.editorHeight).flex_none()
           // Cmd/Ctrl+Enter and Cmd/Ctrl+S are key bindings (init), so they reach here before the editor would turn the
           // Enter into a new line over the selection.
           .key_context("OmarchyDbSql")
@@ -832,6 +856,11 @@ export default class Db extends View {
           .on_action("omarchy-db.save", (_e, cx) => this.saveScript(cx))
           .child(Editor.new(this.sql).size_full())
           .when(Boolean(c && this.scriptsOpen), el => el.child(this.scriptsMenu(t))))
+        // Drag this line to give the editor or the results more room.
+        .child(div().id("sql-split").h(7).flex_none().cursor_row_resize().flex().items_center()
+          .bg(this.split ? t.accent + "33" : t.foreground + "00").hover(s => s.bg(t.accent + "22"))
+          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.split = { y: e.position.y, h: this.editorHeight }; cx.notify(); })
+          .child(div().h(1).w_full().bg(this.split ? t.accent : t.border)))
         .child(this.resultView(t)))
       .when(Boolean(this.modal), el => el.child(this.modalView(t)));
   }
