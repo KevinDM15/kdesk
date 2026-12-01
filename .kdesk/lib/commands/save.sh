@@ -103,6 +103,7 @@ cmd_save() {
     return 1
   fi
   repo_configure || return 1
+  platform_before_read || return 1
   repo_check_links || {
     ui_error "nothing was saved"
     return 1

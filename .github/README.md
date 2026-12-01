@@ -45,10 +45,20 @@ stayed on your computer, nothing fails, and the top bar shows "saved locally".
    profile (`~/.zshrc`, `~/.bashrc` or fish's `config.fish`), once. With another
    shell it prints the line to add.
 
-On WSL, your setup runs in Herdr for Linux inside WSL, which opens as a Windows
-window through WSLg (`herdr-app` from WSL). A Herdr installed on Windows cannot
-run these mods, which use Linux commands, and stays as it is. Its download still
-asks first, but there Enter means yes (`[Y/n]`).
+On Windows, run this in PowerShell instead:
+
+```powershell
+irm https://raw.githubusercontent.com/KevinDM15/kdesk/main/.kdesk/install.ps1 | iex
+```
+
+Herdr runs on Windows and WSL (Linux) runs everything else: the terminals, nvim, git,
+the mods' commands and kdesk. It installs what is missing, each step skipped when
+done: WSL with Ubuntu (administrator rights and a restart, once; then run the same
+command again), Herdr for Windows with its official installer, the Caskaydia font for
+your user, kdesk's installer inside WSL (which copies your setup into
+`%USERPROFILE%\.config\herdr-app` and keeps `~/.config/herdr-app` in WSL as its copy
+for `kdesk status`/`save`), and WSL as a Herdr machine reached through `wsl.exe`, so
+your spaces open in Linux.
 
 If you copied your notes folder over (see [Notes](#notes)), quit Herdr before
 restoring so they can be merged. If it was open, quit it and run `kdesk restore`.

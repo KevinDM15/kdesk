@@ -5,10 +5,10 @@
 import { View, div, svg, uniform_list } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, EditorState, Editor, ScrollHandle, Scrollbar } from "gpui-base";
 import { exec, run, home, appHome, props, shared, setShared, readTextFile, writeTextFile, spaces, panes, focused, settings, theme, checking } from "herdr";
-import { ENGINES, dsn, tunnelEnsure, tunnelEnd, queryScript, keychainArgs, keychainAddLine, secretToolContent, KEYCHAIN_STORE, PRIVATE_DIR, keychainCopy } from "./connect.js";
+import { ENGINES, dsn, tunnelEnsure, tunnelEnd, queryScript, keychainArgs, keychainAddLine, secretToolContent, KEYCHAIN_STORE, PRIVATE_DIR, keychainCopy, runPlan } from "./connect.js";
 import { spaceKey, upsert, removeConn, validate, newId, cloneConn, colorOf, CONN_COLORS, ENGINE_COLORS } from "./store.js";
 import { scriptFile, scriptsDir, listScriptsArgs, sqlToRun } from "./scripts.js";
-import { productionGuard, readOnlyTx } from "./readonly.js";
+import { productionGuard } from "./readonly.js";
 import { tablesSql, previewSql } from "./schema.js";
 import { parseResult } from "./result.js";
 import { editableTarget, pkSql, changeStatements, checkSql, touchedRows, editBlocker } from "./edit.js";
@@ -96,7 +96,7 @@ export default class Db extends View {
     const port = await this.tunnel(c);
     const url = dsn(c, c.hasPassword ? "__PW__" : "", port, Boolean(c.production));
     const started = Date.now();
-    const r = await exec(...queryScript({ id: c.id, url, sql, single, readOnly: !single && readOnlyTx(c) }), { timeout: 300000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
+    const r = await exec(...queryScript({ id: c.id, url, sql, ...runPlan(c, single) }), { timeout: 300000 }).catch(e => ({ code: 1, stdout: "", stderr: String(e?.message ?? e) }));
     if (r.code !== 0) throw new Error((r.stderr || r.stdout || "The query failed").trim().replace(/^error: /, "").split("\n").slice(-3).join("\n"));
     return { ...parseResult(r.stdout), ms: Date.now() - started };
   }

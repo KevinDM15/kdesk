@@ -1,5 +1,5 @@
-# WSL with Herdr installed on Windows: the installer says this setup does not reach that Herdr, and asks before
-# installing a second (Linux) Herdr inside WSL.
+# WSL: the setup runs in Herdr for Windows (installed with its official PowerShell installer when missing); WSL
+# keeps a mirror of Herdr for Windows' folder for kdesk and runs the Linux commands the mods use.
 without() { local name; for name in "$@"; do rm -f "${STUB_BIN:?}/${name:?}"; done; }
 
 install_answering() { # interactive run reading the answers line by line (as in test_install.sh)
@@ -22,40 +22,12 @@ test_wsl_warns_about_herdr_on_windows() {
   windows_herdr
   run kd install --dry-run
   assert_eq "$RC" 0 "$OUT"
-  assert_contains "$OUT" "Herdr is installed on Windows"
+  assert_contains "$OUT" "Herdr for Windows"
   assert_contains "$OUT" "/mnt/c/Users/ana/AppData/Local/Programs/herdr-app/herdr-app.exe"
-  assert_contains "$OUT" "not to the Windows one"
 }
 
-test_wsl_installs_linux_herdr_after_the_download_question() {
-  wsl
-  windows_herdr
-  without herdr-app hc
-  install_answering 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n'
-  assert_not_contains "$OUT" "anyway?" "no extra question on top of the download one"
-  assert_contains "$OUT" "Download it and run it with"
-  assert_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
-  assert_contains "$OUT" "open it from WSL with: herdr-app"
-}
 
-test_wsl_no_to_the_download_skips_herdr() {
-  wsl
-  windows_herdr
-  without herdr-app hc
-  install_answering 'n\nn\nn\nn\nn\nn\nn\nn\n'
-  assert_not_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
-  assert_contains "$OUT" "Herdr app and core"
-}
 
-test_wsl_without_wslg_says_how_to_get_it() {
-  wsl
-  windows_herdr
-  without herdr-app hc
-  export KDESK_WSLG_DIR="$SANDBOX/no-wslg"
-  unset WAYLAND_DISPLAY DISPLAY
-  install_answering 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n'
-  assert_contains "$OUT" "wsl --update"
-}
 
 test_wsl_without_windows_herdr_says_nothing() {
   wsl
@@ -75,18 +47,121 @@ test_linux_and_macos_never_look_for_windows() {
   assert_not_contains "$OUT" "installed on Windows"
 }
 
-test_wsl_enter_installs_linux_herdr() {
-  wsl
-  windows_herdr
-  without herdr-app hc
-  install_answering '\n\n\n\n\n\n\n\n\n\n\n\n'
-  assert_contains "$OUT" "[Y/n]" "Herdr's question says yes is the default"
-  assert_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
-}
 
 test_linux_enter_still_means_no_for_herdr() {
   export KDESK_PLATFORM=linux KDESK_ARCH=x86_64 KDESK_PKG_MANAGER=apt STUB_DPKG_EXIT=0
   without herdr-app hc
   install_answering '\n\n\n\n\n\n\n\n\n\n\n\n'
   assert_not_contains "$(stub_log)" "releases.herdr.dev/app/install.sh"
+}
+
+# ---- Herdr for Windows runs the setup; WSL keeps a mirror of its folder for kdesk ----
+
+WIN_HERDR() { echo "$SANDBOX/mnt/c/Users/ana/.config/herdr-app"; }
+
+wsl_restored() { # machine A saved; on a WSL machine (Herdr on Windows) the clone was restored
+  wsl
+  windows_herdr
+  new_machine
+  wsl
+  windows_herdr
+  run kd restore
+  assert_eq "$RC" 0 "restore: $OUT"
+}
+
+test_wsl_restore_puts_the_setup_in_herdr_for_windows() {
+  wsl_restored
+  assert_exists "$(WIN_HERDR)/settings.json"
+  assert_exists "$(WIN_HERDR)/mods/my mod/main view.js"
+  assert_exists "$(WIN_HERDR)/layouts/omarchy.json"
+  assert_contains "$OUT" "Herdr for Windows"
+  [ ! -e "$(WIN_HERDR)/shared.json" ] || fail "Herdr's own state is never copied"
+}
+
+test_wsl_restore_backs_up_the_windows_files_it_replaces() {
+  wsl
+  windows_herdr
+  mkdir -p "$(WIN_HERDR)"
+  echo '{"mine":"windows"}' >"$(WIN_HERDR)/settings.json"
+  new_machine
+  wsl
+  windows_herdr
+  kd restore >/dev/null 2>&1 || fail "restore"
+  assert_contains "$(cat "$HOME"/.kdesk-backup/*/windows/.config/herdr-app/settings.json)" '"mine":"windows"'
+}
+
+test_wsl_save_takes_what_changed_in_herdr_for_windows() {
+  wsl_restored
+  echo '{"theme":"changed on windows"}' >"$(WIN_HERDR)/settings.json"
+  rm -f "$(WIN_HERDR)/themes/nord.json"
+  run kd status
+  assert_contains "$OUT" "settings.json"
+  assert_contains "$OUT" "nord.json"
+  run kd save --yes
+  assert_eq "$RC" 0 "save: $OUT"
+  assert_eq "$(kgit show HEAD:.config/herdr-app/settings.json)" '{"theme":"changed on windows"}'
+  assert_no_line "$(committed_files)" ".config/herdr-app/themes/nord.json" "deleted on Windows"
+}
+
+test_wsl_with_herdr_for_windows_the_herdr_step_is_done() {
+  wsl
+  windows_herdr
+  run kd install --dry-run
+  assert_contains "$OUT" "Herdr for Windows"
+}
+
+test_wsl_without_herdr_installs_herdr_for_windows() {
+  wsl
+  export KDESK_WINDOWS_ROOT="$SANDBOX/mnt"
+  mkdir -p "$SANDBOX/mnt/c/Users/ana"
+  export KDESK_WINDOWS_HOME="$SANDBOX/mnt/c/Users/ana"
+  printf '#!/bin/bash\necho "powershell.exe $*" >>"$KDESK_STUB_LOG"\n' >"$STUB_BIN/powershell.exe"
+  chmod +x "$STUB_BIN/powershell.exe"
+  install_answering 'y\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\ny\n'
+  assert_contains "$(stub_log)" "https://releases.herdr.dev/app/install.ps1"
+}
+
+test_wsl_verify_checks_the_mods_in_herdr_for_windows() {
+  wsl_restored
+  printf '#!/bin/bash\necho "herdr-app.exe $*" >>"$KDESK_STUB_LOG"\n' >"$STUB_BIN/herdr-app.exe"
+  chmod +x "$STUB_BIN/herdr-app.exe"
+  install_answering 'n\nn\nn\nn\nn\nn\nn\nn\nn\nn\n'
+  assert_contains "$(stub_log)" 'herdr-app.exe check C:\Users\ana\.config\herdr-app\mods\my mod'
+}
+
+powershell_stub() {
+  printf '#!/bin/bash\necho "powershell.exe $*" >>"$KDESK_STUB_LOG"\n' >"$STUB_BIN/powershell.exe"
+  chmod +x "$STUB_BIN/powershell.exe"
+}
+
+no_herdr_on_windows() {
+  wsl
+  export KDESK_WINDOWS_ROOT="$SANDBOX/mnt" KDESK_WINDOWS_HOME="$SANDBOX/mnt/c/Users/ana"
+  mkdir -p "$KDESK_WINDOWS_HOME"
+  powershell_stub
+}
+
+test_wsl_enter_installs_herdr_for_windows() {
+  no_herdr_on_windows
+  install_answering '\n\n\n\n\n\n\n\n\n\n\n\n'
+  assert_contains "$OUT" "[Y/n]"
+  assert_contains "$(stub_log)" "https://releases.herdr.dev/app/install.ps1"
+}
+
+test_wsl_no_to_the_download_skips_herdr_for_windows() {
+  no_herdr_on_windows
+  install_answering 'n\nn\nn\nn\nn\nn\nn\nn\nn\nn\n'
+  assert_not_contains "$(stub_log)" "install.ps1"
+}
+
+test_wsl_the_font_is_the_one_installed_on_windows() {
+  wsl
+  windows_herdr
+  run kd install --dry-run
+  assert_contains "$OUT" "install.ps1" "without the Windows font, the plan points at the Windows installer"
+  mkdir -p "$SANDBOX/mnt/c/Users/ana/AppData/Local/Microsoft/Windows/Fonts"
+  : >"$SANDBOX/mnt/c/Users/ana/AppData/Local/Microsoft/Windows/Fonts/CaskaydiaMonoNerdFont-Regular.ttf"
+  run kd install --dry-run
+  assert_contains "$OUT" "Caskaydia Mono Nerd Font"
+  assert_contains "$OUT" "already done: on Windows"
 }

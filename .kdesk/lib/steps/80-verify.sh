@@ -17,13 +17,15 @@ step_plan() { echo "run herdr-app check on each of your mods ($(verify_mods | gr
 
 step_run() {
   local dir output checked=0 broken=""
-  if ! command -v herdr-app >/dev/null 2>&1; then
+  local cli
+  cli="$(platform_herdr_cli)"
+  if [ -z "$cli" ] || ! command -v "$cli" >/dev/null 2>&1 && [ ! -x "$cli" ]; then
     ui_info "herdr-app is not available: mods were not checked"
     return 2
   fi
   while IFS= read -r dir <&3; do
     checked=$((checked + 1))
-    output="$(herdr-app check "$dir" 2>&1 </dev/null)" && continue
+    output="$("$cli" check "$(platform_mod_path "$dir")" 2>&1 </dev/null)" && continue
     broken="$broken ${dir##*/}"
     ui_error "check failed: ${dir##*/}"
     printf '%s\n' "$output" | tail -n 5

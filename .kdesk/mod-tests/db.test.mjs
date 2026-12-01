@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { dsn, ENGINES, tunnelEnsure, tunnelEnd, queryScript, keychainArgs } from "../../.config/herdr-app/mods/omarchy-db/connect.js";
+import { dsn, ENGINES, tunnelEnsure, tunnelEnd, queryScript, keychainArgs, runPlan } from "../../.config/herdr-app/mods/omarchy-db/connect.js";
 
 const base = { id: "c1", name: "Shop", engine: "postgres", host: "dbhost", port: 5432, user: "ana", database: "shop" };
 
@@ -51,7 +51,7 @@ test("a read-only run wraps the SQL in a read-only transaction that stops at the
 test("the query script never has the password or the SQL in its arguments", () => {
   const url = dsn(base, "__PW__");
   const [cmd, args] = queryScript({ id: "c1", url, sql: "select 1", format: "json" });
-  assert.deepEqual(args.slice(2), ["sh", "c1", "pgx://ana:__PW__@dbhost:5432/shop", "select 1;", "-J", "0"]);
+  assert.deepEqual(args.slice(2), ["sh", "c1", "pgx://ana:__PW__@dbhost:5432/shop", "select 1;", "-J", "0", ""]);
   assert.equal(cmd, "sh");
   assert.ok(!args.some(a => a.includes("Sup3r-S3cret")), "the real password is never an argument");
   assert.equal(dsn(base, "Sup3r-S3cret").includes("Sup3r-S3cret"), true, "only dsn() with a real password has it");
@@ -62,10 +62,10 @@ test("the query script never has the password or the SQL in its arguments", () =
 });
 
 // Runs the real script with a stand-in usql that prints its arguments and the file it was given.
-function dryRun(single, readOnly = false) {
+function dryRun(single, readOnly = false, prelude = "") {
   const dir = mkdtempSync(join(tmpdir(), "herdr-db-test-"));
   writeFileSync(join(dir, "usql"), '#!/bin/sh\nprintf "ARGS:%s\\n" "$*"; for a; do f=$a; done; cat "$f"\n', { mode: 0o755 });
-  const [cmd, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "SELECT 1", single, readOnly });
+  const [cmd, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "SELECT 1", single, readOnly, prelude });
   const out = execFileSync(cmd, args, { env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, TMPDIR: dir }, encoding: "utf8" });
   rmSync(dir, { recursive: true, force: true });
   return out;
@@ -80,7 +80,7 @@ test("the script hands usql the SQL itself, and in one stopping transaction only
 
 test("changes run in one transaction that stops at the first error, so a failure leaves nothing applied", () => {
   const [, args] = queryScript({ id: "c1", url: "pgx://a@h/db", sql: "UPDATE t SET a = 1; DELETE FROM t WHERE id = 2", single: true });
-  assert.equal(args.at(-1), "1");
+  assert.equal(args.at(-2), "1");
   assert.match(args[1], /ON_ERROR_STOP=1/);
   assert.match(args[1], /\\begin/);
   assert.match(args[1], /\\\\commit/);
@@ -156,7 +156,24 @@ test("each connection shows its engine's icon in a color of its own: chosen from
 
 test("a production URL opens a read-only session, so even after a COMMIT nothing can write", () => {
   assert.equal(dsn(base, "", 0, true), "pgx://ana@dbhost:5432/shop?default_transaction_read_only=on");
-  assert.equal(dsn({ ...base, engine: "mysql", port: 3306 }, "", 0, true), "mysql://ana@dbhost:3306/shop?transaction_read_only=1");
+  assert.equal(dsn({ ...base, engine: "mysql", port: 3306 }, "", 0, true), "mysql://ana@dbhost:3306/shop",
+    "MySQL older than 5.7.20 and MariaDB refuse transaction_read_only in the URL: it is a statement instead");
   assert.equal(dsn({ engine: "sqlite", file: "/x/app.db" }, "", 0, true), "sqlite:/x/app.db?_query_only=1");
   assert.equal(dsn(base, ""), "pgx://ana@dbhost:5432/shop", "DEV connections are unchanged");
+});
+
+test("a MySQL read-only run starts by making the session read-only, which every MySQL and MariaDB understands", () => {
+  const out = dryRun(false, true, "SET SESSION TRANSACTION READ ONLY;");
+  assert.match(out, /\\begin -read-only\nSET SESSION TRANSACTION READ ONLY;\nSELECT 1;\n\\commit\n$/);
+  assert.match(dryRun(false, true), /\\begin -read-only\nSELECT 1;\n/, "no prelude: nothing extra");
+});
+
+test("MySQL/MariaDB queries keep the server's own sql_mode (usql switches them to ANSI): one transaction, restored first", () => {
+  const dev = { engine: "mysql", production: false }, prod = { engine: "mysql", production: true };
+  assert.deepEqual(runPlan(dev), { single: true, readOnly: false, prelude: "SET SESSION sql_mode = @@GLOBAL.sql_mode;" });
+  assert.deepEqual(runPlan(prod), { single: false, readOnly: true,
+    prelude: "SET SESSION sql_mode = @@GLOBAL.sql_mode; SET SESSION TRANSACTION READ ONLY;" });
+  assert.deepEqual(runPlan(dev, true), { single: true, readOnly: false, prelude: "SET SESSION sql_mode = @@GLOBAL.sql_mode;" }, "saving edits");
+  assert.deepEqual(runPlan({ engine: "postgres", production: false }), { single: false, readOnly: false, prelude: "" }, "other engines unchanged");
+  assert.deepEqual(runPlan({ engine: "postgres", production: true }), { single: false, readOnly: true, prelude: "" });
 });

@@ -3,6 +3,8 @@
 // it from the Keychain (macOS) or the Secret Service (Linux) and hands it to usql inside a file only you can read,
 // deleted when usql ends.
 
+import { readOnlyTx, readOnlyPrelude } from "./readonly.js";
+
 export const ENGINES = {
   postgres: { label: "PostgreSQL", port: 5432 },
   mysql: { label: "MySQL / MariaDB", port: 3306 },
@@ -15,7 +17,9 @@ const SERVICE = "herdr-db";
 const enc = encodeURIComponent;
 
 // Production sessions are read-only in the database itself, for every transaction (readonly.js explains the layers).
-const READ_ONLY_PARAM = { postgres: "default_transaction_read_only=on", mysql: "transaction_read_only=1", sqlite: "_query_only=1" };
+// MySQL gets a statement instead (readonly.js readOnlyPrelude): transaction_read_only only exists from MySQL 5.7.20,
+// and an older server or MariaDB refuses the whole connection when the URL names it.
+const READ_ONLY_PARAM = { postgres: "default_transaction_read_only=on", sqlite: "_query_only=1" };
 
 // The usql URL. `password` "__PW__" leaves a placeholder the script fills; `localPort`: through a tunnel; `readOnly`:
 // a production connection.
@@ -73,10 +77,10 @@ case $url in *__PW__*)
   e=$(printf %s "$pw" | openssl base64 -d -A | od -An -v -tx1 | tr -d ' \\n' | sed 's/../%&/g')
   url=$(printf %s "$url" | sed "s|__PW__|$e|") ;;
 esac
-sql=$3 fmt=$4 single=$5
+sql=$3 fmt=$4 single=$5 prelude=$6
 if [ "$single" = 1 ] || [ "$single" = ro ]; then
   begin='\\begin'; [ "$single" = ro ] && begin='\\begin -read-only'   # printf's %s keeps it as is: one backslash
-  { printf '\\\\connect %s\\n%s\\n' "$url" "$begin"; printf '%s\\n' "$sql"; printf '\\\\commit\\n'; } > "$d/q.sql"
+  { printf '\\\\connect %s\\n%s\\n' "$url" "$begin"; [ -n "$prelude" ] && printf '%s\\n' "$prelude"; printf '%s\\n' "$sql"; printf '\\\\commit\\n'; } > "$d/q.sql"
   set -- -v ON_ERROR_STOP=1 -X -q -w "$fmt" -f "$d/q.sql"
 else
   { printf '\\\\connect %s\\n' "$url"; printf '%s\\n' "$sql"; } > "$d/q.sql"
@@ -88,8 +92,9 @@ usql "$@"`;
 // usql runs a statement read from a file only once it sees its `;`: one is added when the SQL has none.
 export const withSemicolon = sql => { const t = String(sql).trimEnd(); return !t || t.endsWith(";") ? t : `${t};`; };
 // readOnly: inside a read-only transaction (production on PostgreSQL/MySQL), so the database refuses any write.
-export const queryScript = ({ id, url, sql = "", format = "json", single = false, readOnly = false }) =>
-  ["sh", ["-c", SCRIPT, "sh", id, url, withSemicolon(sql), format === "csv" ? "-C" : "-J", single ? "1" : readOnly ? "ro" : "0"]];
+// prelude: a statement run first inside that transaction (MySQL's SET SESSION TRANSACTION READ ONLY).
+export const queryScript = ({ id, url, sql = "", format = "json", single = false, readOnly = false, prelude = "" }) =>
+  ["sh", ["-c", SCRIPT, "sh", id, url, withSemicolon(sql), format === "csv" ? "-C" : "-J", single ? "1" : readOnly ? "ro" : "0", prelude]];
 
 // Stored as base64: the Keychain answers non-ASCII passwords (ñ, emoji) in hex, base64 is always plain ASCII. The query
 // script decodes it. UTF-8 bytes, encoded here because the mod's runtime has neither btoa nor Buffer.
@@ -126,3 +131,13 @@ elif command -v secret-tool >/dev/null 2>&1; then
 fi`;
 export const keychainCopy = (from, to) => ["sh", ["-c", KEYCHAIN_COPY, "sh", from, to]];
 export const PRIVATE_DIR = 'umask 077; mktemp -d "${TMPDIR:-/tmp}/herdr-db.XXXXXX"';
+
+// How one query runs. usql switches MySQL/MariaDB sessions to ANSI mode, where "text" is a column name: so there a
+// query runs in one transaction (the statements share its connection) that first gives the session back the server's
+// own sql_mode, as DBeaver sees it. Production adds a read-only session (readonly.js). `single`: saving edited rows.
+export function runPlan(c, single = false) {
+  const mysql = c.engine === "mysql";
+  const readOnly = !single && readOnlyTx(c);
+  const prelude = [mysql ? "SET SESSION sql_mode = @@GLOBAL.sql_mode;" : "", readOnly ? readOnlyPrelude(c) : ""].filter(Boolean).join(" ");
+  return { single: single || (mysql && !readOnly), readOnly, prelude };
+}

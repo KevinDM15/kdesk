@@ -40,6 +40,7 @@ cmd_diff() {
   local color=never
   ui_no_arguments diff "$@"
   repo_require
+  platform_before_read
   tmp_init || return 1
   [ -t 1 ] && color=always
   diff_print "$color" | diff_page

@@ -1,7 +1,8 @@
 // Production connections are read-only, always: only DEV connections can change data. Pure, so it can be tested alone.
 // Three layers, so one that is fooled is not the last word:
-//   1. The session itself is read-only (connect.js dsn(..., readOnly)): PostgreSQL default_transaction_read_only,
-//      MySQL transaction_read_only, SQLite _query_only. Every transaction stays read-only, even after a COMMIT.
+//   1. The session itself is read-only: PostgreSQL default_transaction_read_only and SQLite _query_only in the URL
+//      (connect.js dsn(..., readOnly)), MySQL a SET SESSION TRANSACTION READ ONLY run first (readOnlyPrelude; every
+//      MySQL from 5.6.5 and MariaDB from 10.0 know it). Every transaction stays read-only, even after a COMMIT.
 //   2. On PostgreSQL and MySQL the query also runs inside \begin -read-only (connect.js queryScript, readOnly).
 //   3. This filter, the only layer on SQL Server and Oracle: every statement must start like a read, and nothing in it
 //      may write, lock or run a side-effect function. Anything the filter cannot read for sure is refused: a backslash
@@ -86,6 +87,9 @@ export function productionGuard(c, sql, single = false) {
   const why = single ? "saving changes" : writeReason(sql, c.engine);
   return why ? `Production is read-only: ${why} is not allowed. Only DEV connections can change data.` : null;
 }
+
+// The statement that makes a production session read-only before the query, where the URL cannot (MySQL).
+export const readOnlyPrelude = c => (c?.production && c.engine === "mysql" ? "SET SESSION TRANSACTION READ ONLY;" : "");
 
 // Whether a production query also runs inside a read-only transaction (the engines whose driver supports it).
 export const readOnlyTx = c => Boolean(c?.production) && (c.engine === "postgres" || c.engine === "mysql");

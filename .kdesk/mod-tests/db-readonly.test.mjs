@@ -2,7 +2,7 @@
 // also run inside a read-only transaction, so the database itself refuses a write the filter missed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeReason, productionGuard, readOnlyTx } from "../../.config/herdr-app/mods/omarchy-db/readonly.js";
+import { writeReason, productionGuard, readOnlyTx, readOnlyPrelude } from "../../.config/herdr-app/mods/omarchy-db/readonly.js";
 
 test("reading is allowed: SELECT, WITH, SHOW, DESCRIBE, EXPLAIN, and words that only look like writes", () => {
   for (const sql of [
@@ -89,4 +89,10 @@ test("on PostgreSQL and MySQL a production query also runs in a read-only transa
   assert.equal(readOnlyTx({ engine: "mysql", production: true }), true);
   assert.equal(readOnlyTx({ engine: "sqlserver", production: true }), false);
   assert.equal(readOnlyTx({ engine: "mysql", production: false }), false);
+});
+
+test("only MySQL needs a statement to make its session read-only (the others take it in the URL)", () => {
+  assert.equal(readOnlyPrelude({ engine: "mysql", production: true }), "SET SESSION TRANSACTION READ ONLY;");
+  assert.equal(readOnlyPrelude({ engine: "postgres", production: true }), "");
+  assert.equal(readOnlyPrelude({ engine: "mysql", production: false }), "");
 });

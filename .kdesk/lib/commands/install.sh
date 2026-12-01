@@ -72,8 +72,8 @@ cmd_install() {
   [ $dry_run = 1 ] && ui_info "Dry run: nothing will be changed."
   elsewhere="$(platform_herdr_elsewhere)"
   if [ -n "$elsewhere" ]; then
-    ui_warn "Herdr is installed on Windows: $elsewhere"
-    ui_warn "This setup goes to a Herdr inside WSL, not to the Windows one: Windows' Herdr keeps its own settings, and these mods use Linux commands."
+    ui_info "Herdr for Windows is installed: $elsewhere"
+    ui_info "Your setup goes to Herdr for Windows; WSL runs the Linux commands its mods use."
   fi
 
   # The checklist: what is missing, all ticked. What it keeps runs with no more questions; the rest is skipped.

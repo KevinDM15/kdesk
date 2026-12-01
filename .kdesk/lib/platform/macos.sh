@@ -48,8 +48,11 @@ platform_docker_plan() { echo "brew install --cask $(manifest_packages docker-ca
 
 platform_docker_install() { brew_require && brew install --cask "$(manifest_packages docker-cask)"; }
 
-# Before and after installing Herdr: nothing to add here (WSL explains where its Herdr runs).
-platform_herdr_before() { :; }
-platform_herdr_after() { :; }
-# The default answer to Herdr's download question: no, as for every other one.
-platform_herdr_answer() { echo no; }
+# Herdr runs on this computer: its folder is ~/.config/herdr-app, which kdesk reads and writes directly.
+platform_herdr_installed() { herdr_app_present && herdr_core_present; }
+platform_herdr_plan() { echo "run the remote script $(manifest_packages script "$(herdr_script)" | awk '{print $2}') (asks first)"; }
+platform_herdr_install() { remote_run_script "$(herdr_script)"; }
+platform_herdr_home() { echo "$HOME/.config/herdr-app"; }
+platform_before_read() { :; }
+platform_herdr_cli() { echo herdr-app; }
+platform_mod_path() { echo "$1"; }

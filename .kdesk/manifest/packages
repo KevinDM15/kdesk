@@ -33,5 +33,6 @@ docker-cask orbstack
 script homebrew bash https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
 script herdr-app sh https://releases.herdr.dev/app/install.sh
 script herdr-core sh https://releases.herdr.dev/core/install.sh
+script herdr-app-windows powershell https://releases.herdr.dev/app/install.ps1
 script claude-code bash https://claude.ai/install.sh
 script docker sh https://get.docker.com
