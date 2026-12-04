@@ -4,6 +4,7 @@
 .config/herdr-app/layouts
 .config/herdr-app/themes
 .config/herdr-app/backgrounds
+.config/herdr-app/sounds
 .config/herdr-app/tools
 .config/herdr-app/keys.json
 .config/herdr-app/settings.json
