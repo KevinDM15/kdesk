@@ -762,9 +762,29 @@ export default class Db extends View {
         .child(Input.new(state).flex_1().min_w(0).h(ROW).px(6).items_center().border_1().border_color(t.border).bg(t.background).text_size(12))
         .child(div().id(`null-${j}`).px(3).text_size(9).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
           .on_click((_e, cx) => { state.set_value(""); this.setValue(this.selRow, j, null, cx); }).child("NULL")))) : null;
-    return div().id("grid-x").flex_1().min_h(0).overflow_x_scrollbar()
-      .on_size_change((size, cx) => { const h = Math.max(60, Math.floor(size.height / (Number(settings()?.zoom) || 1)) - ROW - 6); if (Math.abs(h - this.gridHeight) > 2) { this.gridHeight = h; cx.notify(); } })
-      .child(v_flex().w(width).child(header).when(Boolean(editor), el => el.child(editor)).child(body));
+    // Sideways scrolling is the panel's own: the row list scrolls only down, and a sideways scroll
+    // area around it never got the wheel. The table slides left by gridX inside a clipped box.
+    const zoom = Number(settings()?.zoom) || 1, max = Math.max(0, width - (this.gridViewW ?? width)), x = Math.min(this.gridX ?? 0, max);
+    const slide = (to, cx) => { const next = Math.max(0, Math.min(max, to)); if (next !== x) { this.gridX = next; cx.notify(); } };
+    const track = Math.max(40, this.gridViewW ?? 0), thumb = max > 0 ? Math.max(24, track * (track / width)) : 0;
+    return div().id("grid-x").flex_1().min_h(0).relative().overflow_hidden()
+      .on_size_change((size, cx) => {
+        const h = Math.max(60, Math.floor(size.height / zoom) - ROW - 6), w = size.width / zoom;
+        if (Math.abs(h - this.gridHeight) > 2 || Math.abs(w - (this.gridViewW ?? 0)) > 2) { this.gridHeight = h; this.gridViewW = w; cx.notify(); }
+      })
+      // A trackpad's sideways swipe, or Shift with the wheel. Up and down stay the list's.
+      .on_scroll_wheel((e, cx) => { const dx = e.delta.x || (e.modifiers?.shift ? e.delta.y : 0); if (dx) slide(x - dx / zoom, cx); })
+      .on_window_mouse_move((e, cx) => {
+        if (!this.gridDrag) return;
+        if (e.pressed_button !== "left") { this.gridDrag = null; cx.notify(); return; }
+        slide(this.gridDrag.from + ((e.position.x - this.gridDrag.x) / zoom) * (max / Math.max(1, track - thumb)), cx);
+      })
+      .on_window_mouse_up("left", (_e, cx) => { if (this.gridDrag) { this.gridDrag = null; cx.notify(); } })
+      .child(v_flex().w(width).flex_none().ml(-x).child(header).when(Boolean(editor), el => el.child(editor)).child(body))
+      .when(max > 0, el => el.child(div().id("grid-hbar").absolute().left(0).right(0).bottom(0).h(16).bg(t.chrome + "cc").border_t(1).border_color(t.border)
+        .child(div().id("grid-hthumb").absolute().top(3).h(10).w(thumb).left((x / max) * (track - thumb)).rounded(5)
+          .bg(this.gridDrag ? t.accent : t.muted).hover(s => s.bg(t.foreground)).cursor_pointer()
+          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.gridDrag = { x: e.position.x, from: x }; cx.notify(); }))));
   }
 
   resultView(t) {

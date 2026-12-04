@@ -151,9 +151,14 @@ export default class Changes extends View {
   }
 
   setLines(lines) {
+    // Tabs become spaces (stops of 4, after the diff's one-character sign): the width the list
+    // scrolls to counts characters, and a tab drawn as one would leave long lines cut off.
+    lines = lines.map((line) => line.includes("\t") ? line[0] + line.slice(1).replace(/[^\t]*\t/g, (run) => run.slice(0, -1).padEnd((Math.floor((run.length - 1) / 4) + 1) * 4)) : line);
     this.lang = langFor(this.open);
     this.rows = diffRows(lines);
-    this.diffWidth = Math.max(300, ...lines.map(line => line.length * 7 + 50));
+    // The text column's width (the gutter is fixed): 11px JetBrains Mono is about 6.6px a character.
+    this.diffWidth = Math.max(300, ...lines.map(line => line.length * 6.7 + 80));
+    this.diffX = 0;
   }
 
   pick(path, cx) {
@@ -300,8 +305,13 @@ export default class Changes extends View {
   // Wrapped rows grow to fit their text; unwrapped ones stay one 20px line.
   diffRow(row, t, wrap) {
     const { kind, number, text } = row;
-    const line = (el) => wrap ? el.min_h(20).whitespace_normal() : el.h(20).truncate();
-    if (kind === "@") return line(div().w_full().px(12).flex_none().bg(t.raised).text_color(t.dim)).child(text);
+    // Unwrapped text sits in a clipped column and slides left by diffX (the panel scrolls it
+    // sideways itself: the virtual list only scrolls down). The gutter stays put.
+    const x = wrap ? 0 : (this.diffX ?? 0);
+    const line = (el) => wrap ? el.min_h(20).whitespace_normal() : el.h(20).flex_none().whitespace_nowrap().ml(-x);
+    const clip = (el) => wrap ? el : div().flex_1().min_w(0).h(20).overflow_hidden().child(el);
+    if (kind === "@") return h_flex().w_full().flex_none().px(12).bg(t.raised).text_color(t.dim).when(!wrap, (e) => e.h(20))
+      .child(clip(line(div().when(wrap, (e) => e.flex_1().min_w(0))).child(text)));
     // The sign column says which side a line is on: with syntax colors, an edited line's old and new
     // versions otherwise read the same.
     const sign = kind === "+" ? "+" : kind === "-" ? "−" : "";
@@ -310,14 +320,32 @@ export default class Changes extends View {
       .child(div().w(2).h_full().flex_none().when(Boolean(tint), (e) => e.bg(tint)))
       .child(div().w(30).flex_none().text_right().text_color(t.dim).child(number === undefined ? "" : String(number)))
       .child(div().w(10).flex_none().font_semibold().text_color(tint ?? t.dim).child(sign))
-      .child(this.lang
-        ? line(h_flex().flex_1().min_w(0).when(wrap, (e) => e.flex_wrap()).text_color(t.foreground))
+      .child(clip(this.lang
+        ? line(h_flex().when(wrap, (e) => e.flex_1().min_w(0).flex_wrap()).text_color(t.foreground))
             .children((row.tokens ??= tokenize(text, this.lang)).flatMap(([cls, s]) => (wrap ? s.match(/\S+\s*|\s+/g) ?? [] : [s]).map((piece) => {
               const el = div().whitespace_nowrap().child(piece);
               const color = this.syntaxColor(cls, t);
               return color ? el.text_color(color) : el;
             })))
-        : line(div().flex_1().min_w(0)).text_color(tint ?? t.foreground).child(text));
+        : line(div().when(wrap, (e) => e.flex_1().min_w(0))).text_color(tint ?? t.foreground).child(text)));
+  }
+
+  // Sideways scrolling of the unwrapped diff: how far it can go, and moving there.
+  // Nothing to scroll until the diff's width is known.
+  maxDiffX() { return this.diffViewW ? Math.max(0, (this.diffWidth ?? 0) - this.diffViewW) : 0; }
+  setDiffX(x, cx) {
+    const next = Math.max(0, Math.min(this.maxDiffX(), x));
+    if (next !== (this.diffX ?? 0)) { this.diffX = next; cx.notify(); }
+  }
+
+  // A thin bar along the bottom: its thumb shows the visible share, and dragging it scrolls.
+  hBar(t) {
+    const max = this.maxDiffX(), track = Math.max(40, (this.diffViewW ?? 0) - 62);
+    if (max <= 0) return null;
+    const thumb = Math.max(24, track * (this.diffViewW / this.diffWidth)), left = 62 + ((this.diffX ?? 0) / max) * (track - thumb);
+    return div().id("changes-hbar").absolute().left(0).right(0).bottom(0).h(16).bg(t.chrome + "cc").border_t(1).border_color(t.border)
+      .child(div().id("changes-hthumb").absolute().top(3).h(10).w(thumb).left(left).rounded(5).bg(this.hdrag ? t.accent : t.muted).hover((s) => s.bg(t.foreground)).cursor_pointer()
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.hdrag = { x: e.position.x, from: this.diffX ?? 0, per: max / Math.max(1, track - thumb) }; cx.notify(); }));
   }
 
   syntaxColor(cls, t) {
@@ -391,11 +419,26 @@ export default class Changes extends View {
           .child(div().w_full().h(1).when(Boolean(this.drag), (e) => e.bg(t.accent)))
           .hover((s) => s.bg(t.border)))
         .child(div().id("changes-diff-container").flex_1().min_h(0).relative().rounded(0).overflow_hidden().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
+          .on_size_change((size, cx) => { const w = size.width / (settings().zoom ?? 1); if (Math.abs(w - (this.diffViewW ?? 0)) > 2) { this.diffViewW = w; this.diffX = Math.min(this.diffX ?? 0, this.maxDiffX()); cx.notify(); } })
+          // Sideways: a trackpad's horizontal swipe, or Shift with the wheel. Up and down stay the list's.
+          .on_scroll_wheel((e, cx) => {
+            if (wrap) return;
+            const dx = e.delta.x || (e.modifiers?.shift ? e.delta.y : 0);
+            if (dx) this.setDiffX((this.diffX ?? 0) - dx / (settings().zoom ?? 1), cx);
+          })
+          .on_window_mouse_move((e, cx) => {
+            if (!this.hdrag) return;
+            if (e.pressed_button !== "left") { this.hdrag = null; cx.notify(); return; }
+            this.setDiffX(this.hdrag.from + ((e.position.x - this.hdrag.x) / (settings().zoom ?? 1)) * this.hdrag.per, cx);
+          })
+          .on_window_mouse_up("left", (_e, cx) => { if (this.hdrag) { this.hdrag = null; cx.notify(); } })
           .when(wrap, (e) => e.child(v_flex().id("changes-diff-wrap").size_full().overflow_y_scrollbar().children(this.rows.map((row) => this.diffRow(row, t, true)))))
-          .when(!wrap, (e) => e.child(div().id("changes-diff-x").size_full().overflow_x_scrollbar()
-            .child(div().w_full().min_w(this.diffWidth).h_full().child(this.rows.length ? v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
-              (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, false))).size_full() : div())))
-            .when(this.rows.length > 0, el => el.child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())))
+          // The list scrolls both ways itself: it takes its width from its first row, which is as wide
+          // as the longest line. A sideways wrapper around it never got the wheel.
+          .when(!wrap && this.rows.length > 0, (e) => e.child(v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
+              (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, false))).size_full())
+            .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
+            .when(this.maxDiffX() > 0, (el) => el.child(this.hBar(t))))
           .when(!this.open && this.files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_color(t.dim).child("Select a file to view its changes"))))
       )
       .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
