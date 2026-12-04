@@ -2,11 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, existsSync, rmSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { runGit, askedKind } from "../../.config/herdr-app/mods/omarchy-changes/gitauth.js";
-import { pickTarget, preview, startMerge, mergeState, abortMerge } from "../../.config/herdr-app/mods/omarchy-changes/mergeplan.js";
+import { pickTarget, preview, startMerge, mergeState, abortMerge, changesBetween } from "../../.config/herdr-app/mods/omarchy-changes/mergeplan.js";
 
 // Herdr's exec, (program, argv, {cwd}) → {code, stdout, stderr}; `input` feeds stdin for credential tests.
 const execWith = (input = "", seen = []) => async (cmd, args, opts = {}) => {
@@ -70,10 +70,26 @@ test("the password is given once: a second question in the same run comes back a
   rmSync(dir, { recursive: true });
 });
 
-test("another machine can't take a typed password: it says so and runs nothing", async () => {
-  const seen = [];
-  await assert.rejects(runGit(execWith("", seen), write, ["fetch"], { cwd: "/", on: "box", secret: "pw" }), /this computer/);
-  assert.deepEqual(seen, []);
+test("on another machine the typed answer travels as a file through hc, never as an argument, and is gone after", async () => {
+  // A stand-in for `hc file write --on <machine> <path>`: writes stdin to <path>, logs its arguments.
+  const bin = mkdtempSync(join(tmpdir(), "herdr-fakehc-")), dir = mkdtempSync(join(tmpdir(), "herdr-auth-"));
+  writeFileSync(join(bin, "hc"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$(dirname "$0")/log"\n[ "$1 $2 $3" = "file write --on" ] && cat > "$6"\n', { mode: 0o755 });
+  const seen = [], ons = [];
+  const exec = async (cmd, args, opts = {}) => {
+    seen.push([cmd, ...args]); ons.push(opts.on ?? null);
+    const r = spawnSync(cmd, args, { cwd: opts.cwd, input: ASK, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GIT_CONFIG_NOSYSTEM: "1", HOME: dir } });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const secret = "p4ss 'w\"$x";
+  const r = await runGit(exec, write, CRED, { cwd: dir, on: "box", user: "ana", secret });
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(r.stdout.includes(`password=${secret}\n`), "the answer reached git on that machine");
+  assert.ok(seen.flat().every((a) => !a.includes(secret)), "no argv carries the password");
+  assert.match(readFileSync(join(bin, "log"), "utf8"), /^file write --on box -- \S+\/herdr-git-secret\.\w+\/secret$/m, "hc writes it to that machine");
+  assert.ok(ons.includes("box"), "git runs on that machine");
+  const left = readdirSync(process.env.TMPDIR ?? "/tmp").filter((n) => n.startsWith("herdr-git-secret."));
+  assert.deepEqual(left, [], "both private folders are removed");
+  rmSync(bin, { recursive: true }); rmSync(dir, { recursive: true });
 });
 
 // --- merge -----------------------------------------------------------------------------------------
@@ -188,5 +204,29 @@ test("a question git got past (ssh tried another key and got in) doesn't ask for
   const r = await runGit(execWith(), write, past, { cwd: dir });
   assert.equal(r.code, 0);
   assert.equal(r.asked, null);
+  rmSync(dir, { recursive: true });
+});
+
+test("after a pull, the dialog lists the commits and files it brought", async () => {
+  const { root, work } = repo();
+  const before = sh(work, "rev-parse", "HEAD");
+  writeFileSync(join(work, "n.txt"), "n\n"); sh(work, "add", "-A"); sh(work, "commit", "-qm", "Add n");
+  writeFileSync(join(work, "a.txt"), "two\n"); sh(work, "commit", "-qam", "Edit a");
+  const got = await changesBetween(execWith(), { root: work, on: null }, before, "HEAD");
+  assert.deepEqual(got.commits.map((c) => c.subject), ["Edit a", "Add n"]);
+  assert.deepEqual(got.files, [{ status: "M", path: "a.txt" }, { status: "A", path: "n.txt" }]);
+  assert.deepEqual(await changesBetween(execWith(), { root: work, on: null }, "HEAD", "HEAD"), { commits: [], files: [] });
+  rmSync(root, { recursive: true });
+});
+
+test("a helper git leaves running (an ssh ControlPersist master) doesn't keep the run from ending", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "herdr-auth-"));
+  // Stands in for ssh's master: a background process that inherits stdout and stderr and outlives git.
+  const lingering = ["-c", "alias.linger=!sleep 5 & echo done", "linger"];
+  const started = Date.now();
+  const r = await runGit(execWith(), write, lingering, { cwd: dir });
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /done/);
+  assert.ok(Date.now() - started < 3000, `ended in ${Date.now() - started} ms`);
   rmSync(dir, { recursive: true });
 });

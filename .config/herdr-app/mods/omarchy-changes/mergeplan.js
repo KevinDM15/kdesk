@@ -82,3 +82,17 @@ export async function abortMerge(exec, ctx) {
   const r = await git(exec, ctx, ["merge", "--abort"]);
   return r.code === 0 ? { ok: true } : { ok: false, message: gitError(r) };
 }
+
+// What arrived between two commits (a pull's before and after): its commits, newest first, and files.
+export async function changesBetween(exec, ctx, from, to) {
+  if (!/^[0-9a-f]{7,64}$|^HEAD$/.test(from) || !/^[0-9a-f]{7,64}$|^HEAD$/.test(to)) throw new Error("Invalid commit");
+  const [log, files] = await Promise.all([
+    git(exec, ctx, [...READ, "log", "-n", "30", "--no-decorate", "--format=%h%x09%s", `${from}..${to}`]),
+    git(exec, ctx, [...READ, "diff", "--name-status", "--no-renames", from, to]),
+  ]);
+  for (const r of [log, files]) if (r.code !== 0) throw new Error(gitError(r));
+  return {
+    commits: log.stdout.split("\n").filter(Boolean).map((l) => { const [hash, ...s] = l.split("\t"); return { hash, subject: s.join("\t") }; }),
+    files: files.stdout.split("\n").filter(Boolean).map((l) => { const [status, ...p] = l.split("\t"); return { status: status[0], path: p.join("\t") }; }),
+  };
+}

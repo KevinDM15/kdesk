@@ -5,11 +5,11 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, theme, exec, writeTextFile, notify } from "herdr";
-import { surface, button, dialogHeader, UI } from "./ui.js";
+import { surface, button, dialogHeader, inputFrame, UI } from "./ui.js";
 import { diffColors } from "./appearance.js";
 import { runGit } from "./gitauth.js";
-import { listRefs, pickTarget, preview, mergeState, startMerge, abortMerge } from "./mergeplan.js";
-import { gitError } from "./graph/git.js";
+import { listRefs, pickTarget, preview, mergeState, startMerge, abortMerge, changesBetween } from "./mergeplan.js";
+import { gitError, READ } from "./graph/git.js";
 
 
 export class MergeDialog {
@@ -26,6 +26,11 @@ export class MergeDialog {
     this.filter = InputState.new({ placeholder: "Filter branches" });
     this.filter.on("change", (_e, cx) => cx.notify());
     this.filter.on("submit", (_e, cx) => { const first = this.shown()[0]; if (first) this.select(first, cx); });
+    // The border shows which field has the keyboard.
+    for (const [name, state] of [["user", this.user], ["pass", this.pass], ["filter", this.filter]]) {
+      state.on("focus", (_e, cx) => { this.typing = name; cx.notify(); });
+      state.on("blur", (_e, cx) => { if (this.typing === name) this.typing = null; cx.notify(); });
+    }
     if (this.op) { this.ask(p.asked, cx); return; }
     this.phase = "loading";
     cx.spawn(async (cx) => {
@@ -39,10 +44,19 @@ export class MergeDialog {
     this.handle.focus();
   }
 
+  // A dialog's window takes the keyboard a moment after it opens, so the field asks again then
+  // (as Herdr's own prompt dialog does).
+  focusSoon(state, cx) {
+    this.typing = state === this.user ? "user" : state === this.pass ? "pass" : "filter";
+    state.focus();
+    cx.timer.after(300, () => state.focus());
+    cx.timer.after(600, () => state.focus());
+  }
+
   // Shows git's question; the password field takes the keyboard.
   ask(asked, cx) {
     this.asked = asked; this.phase = "auth";
-    if (asked?.kind === "username") this.user.focus(); else this.pass.focus();
+    this.focusSoon(asked?.kind === "username" ? this.user : this.pass, cx);
     cx.notify();
   }
 
@@ -74,23 +88,49 @@ export class MergeDialog {
     this.refs = refs;
     const target = pickTarget(refs, originHead, this.ctx.current);
     if (target) await this.load(target, cx);
-    this.filter.focus();
+    this.focusSoon(this.filter, cx);
   }
 
   retry(cx) {
     if (this.busy || this.phase !== "auth" || !this.canAnswer()) return;
-    this.busy = true; this.error = null; cx.notify();
+    this.busy = true; this.error = null; this.started = Date.now(); cx.notify();
+    // The elapsed seconds tick while it works, so a slow remote reads as working, not stuck.
+    const tick = cx.timer.every(1000, (cx) => { if (this.busy) cx.notify(); });
     cx.spawn(async (cx) => {
       try {
         if (!this.op) await this.fetch(cx);
-        else if (await this.network(cx)) { notify({ title: `${this.op.name} done`, level: "success", timeout: 3000 }); closeOverlay(props().overlay); }
+        else {
+          const head = (ref) => exec("git", [...READ, "rev-parse", "-q", "--verify", ref], { cwd: this.ctx.root, on: this.ctx.on }).then((r) => (r.code === 0 ? r.stdout.trim() : null));
+          const before = this.op.name === "Pull" ? await head("HEAD") : null;
+          if (await this.network(cx)) {
+            // Pull: what it brought. Fetch: what now waits to be pulled. Push: nothing to show.
+            if (this.op.name === "Pull" && before) this.result = await changesBetween(exec, this.ctx, before, "HEAD");
+            else if (this.op.name === "Fetch") { const up = await head("@{upstream}"); if (up) this.result = await changesBetween(exec, this.ctx, "HEAD", up); }
+            if (this.result) this.phase = "done";
+            else { notify({ title: `${this.op.name} done`, level: "success", timeout: 3000 }); closeOverlay(props().overlay); }
+          }
+        }
       } catch (e) { this.error = String(e?.message ?? e); }
-      finally { this.busy = false; cx.notify(); }
+      finally { this.busy = false; tick?.cancel?.(); cx.notify(); }
     });
   }
 
-  // A typed answer only works on this computer, and never for a host-key question.
-  canAnswer() { return Boolean(this.asked) && this.asked.kind !== "hostkey" && !this.ctx.on; }
+  resultView(t) {
+    const r = this.result, dc = diffColors(t), pull = this.op.name === "Pull";
+    if (!r.commits.length) return v_flex().flex_1().pt(12).child(div().text_color(t.muted).child(pull ? "Already up to date: nothing new came in." : "Nothing new waiting on the remote."));
+    const files = r.files.slice(0, 12), more = r.files.length - files.length, n = r.commits.length;
+    const cut = (el) => el.min_w(0).whitespace_nowrap().overflow_hidden().text_ellipsis();
+    return v_flex().id("op-result").flex_1().min_h(0).pt(12).gap(2).overflow_y_scroll()
+      .child(div().pb(4).font_semibold().child(`${n}${n === 30 ? "+" : ""} commit${n === 1 ? "" : "s"} ${pull ? "came in" : "waiting to be pulled"}`))
+      .children(r.commits.slice(0, 10).map((c) => h_flex().gap(8).text_size(12).child(div().flex_none().text_color(t.dim).child(c.hash)).child(cut(div()).child(c.subject))))
+      .when(n > 10, (el) => el.child(div().text_size(12).text_color(t.dim).child(`and ${n - 10} more`)))
+      .child(div().pt(10).pb(4).font_semibold().child(`${r.files.length} file${r.files.length === 1 ? "" : "s"} changed`))
+      .children(files.map((f) => h_flex().gap(8).text_size(12).child(div().w(12).flex_none().text_color({ A: dc.added, D: dc.removed, M: t.ansi3 }[f.status] ?? t.muted).child(f.status)).child(cut(div()).child(f.path))))
+      .when(more > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child(`and ${more} more`)));
+  }
+
+  // Never typed for a host-key question.
+  canAnswer() { return Boolean(this.asked) && this.asked.kind !== "hostkey"; }
 
   // Skips the fetch and merges from the branches already here.
   skipFetch(cx) {
@@ -152,17 +192,15 @@ export class MergeDialog {
 
   authView(t) {
     const a = this.asked, kind = a?.kind;
-    const field = (id, state) => div().id(id).mt(8).h(UI.inputHeight).px(10).flex().items_center().border_1().border_color(t.input).bg(t.background)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().text_size(UI.text).text_color(t.foreground));
-    const why = kind === "hostkey" ? "SSH doesn't know this server yet. Connect to it once from a terminal to accept its key, then try again."
-      : this.ctx.on ? "This machine asks for a password. Set up an SSH key or a saved credential on it, then try again."
-      : null;
+    // The input is the frame itself, so a click anywhere in it puts the cursor there.
+    const field = (name, state) => div().mt(8).child(inputFrame(t, Input.new(state), this.typing === name));
+    const why = kind === "hostkey" ? "SSH doesn't know this server yet. Connect to it once from a terminal to accept its key, then try again." : null;
     return v_flex().mt(12).p(10).border_1().border_color(t.accent).bg(t.chrome)
       .child(div().text_size(12).text_color(t.muted).child(kind === "passphrase" ? "Unlock your SSH key" : "Git asks you to sign in"))
       .child(div().pt(4).text_size(12.5).text_color(t.foreground).child(a?.prompt ?? ""))
       .when(Boolean(why), (el) => el.child(div().pt(8).text_size(12).text_color(t.ansi3).child(why)))
-      .when(!why && kind === "username", (el) => el.child(field("auth-user", this.user)))
-      .when(!why, (el) => el.child(field("auth-pass", this.pass)))
+      .when(!why && kind === "username", (el) => el.child(field("user", this.user)))
+      .when(!why, (el) => el.child(field("pass", this.pass)))
       .when(!why, (el) => el.child(div().pt(6).text_size(11).text_color(t.dim).child("Used for this run only. If git saves logins (credential helper), it keeps it there.")));
   }
 
@@ -185,7 +223,7 @@ export class MergeDialog {
 
   render() {
     const t = theme(), close = () => closeOverlay(props().overlay), p = this.preview;
-    const title = this.op ? `${this.op.name}: sign in` : this.phase === "conflicts" ? "Merge stopped" : `Merge into ${this.ctx.current}`;
+    const title = this.op ? (this.phase === "done" ? `${this.op.name}: done` : `${this.op.name}: sign in`) : this.phase === "conflicts" ? "Merge stopped" : `Merge into ${this.ctx.current}`;
     const canMerge = this.phase === "ready" && p && !p.dirty && p.count > 0 && !this.busy && !this.previewing;
     const conflicted = Boolean(p?.conflicts?.length);
     const footer = h_flex().flex_none().pt(14).gap(8).justify_end();
@@ -195,8 +233,12 @@ export class MergeDialog {
         .child(div().text_color(t.muted).child("These files conflict. Resolve them (they're in Changes), then commit, or abort to put the branch back as it was."))
         .children((this.conflicts ?? []).slice(0, 14).map((f) => div().text_size(12).text_color(t.ansi1).truncate().child(f)));
       actions = footer.child(button(t, "merge-resolve", "Resolve them", close)).child(button(t, "merge-abort", this.busy ? "Aborting…" : "Abort merge", (_e, cx) => this.abort(cx), "danger"));
+    } else if (this.op && this.phase === "done") {
+      body = this.resultView(t);
+      actions = footer.child(button(t, "op-close", "Close", close, "primary"));
     } else if (this.op) {
-      body = v_flex().flex_1().min_h(0).child(this.authView(t));
+      body = v_flex().flex_1().min_h(0).child(this.authView(t))
+        .when(Boolean(this.busy), (el) => el.child(div().pt(10).text_size(12).text_color(t.dim).child(`Working… ${Math.round((Date.now() - this.started) / 1000)}s`)));
       actions = footer.child(button(t, "auth-cancel", "Cancel", close)).when(this.canAnswer(), (el) => el.child(button(t, "auth-run", this.busy ? "Working…" : this.op.name, (_e, cx) => this.retry(cx), "primary")));
     } else {
       const shown = this.shown();
@@ -206,8 +248,7 @@ export class MergeDialog {
         .when(this.phase === "auth", (el) => el.child(this.authView(t)))
         .when(this.phase === "ready", (el) => el
           .child(div().pt(12).pb(6).text_size(12).text_color(t.muted).child("Branch to merge"))
-          .child(div().id("merge-filter").h(UI.inputHeight).px(10).flex().items_center().border_1().border_color(t.input).bg(t.background)
-            .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.filter).h_full().text_size(UI.text).text_color(t.foreground)))
+          .child(inputFrame(t, Input.new(this.filter), this.typing === "filter"))
           .child(v_flex().id("merge-refs").flex_none().h(132).mt(4).overflow_y_scroll().border_1().border_color(t.border)
             .when(!shown.length, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child("No other branches")))
             .children(shown.map((r) => h_flex().id(`merge-ref-${r}`).h(26).flex_none().px(10).gap(8).items_center().text_size(12).cursor_pointer()
