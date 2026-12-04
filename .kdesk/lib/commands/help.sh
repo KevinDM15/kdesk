@@ -6,6 +6,7 @@ kdesk: back up and reinstall your Herdr and Neovim setup.
   kdesk status              what changed in the tracked files
   kdesk diff                the changes themselves, new files included
   kdesk files               every file that would be in the repository
+  kdesk check               what Save would refuse (secrets), found now; saves nothing
   kdesk save [message] [--yes] [--no-push] [--push]
                             copy notes locally, check for secrets, commit, push
                               --yes      no questions; never pushes without --push

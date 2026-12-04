@@ -2,9 +2,10 @@ import { View, div, image, svg } from "gpui-kit";
 import { fileAppearance, gitStatus, statusColor } from "./appearance.js";
 import { tokenize, langFor } from "./highlight.js";
 import { initBranches } from "./branches.js";
+import { runGit } from "./gitauth.js";
 import GitGraph from "./graph/main.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, props, run, shared, setShared, writeTextFile, openOverlay } from "herdr";
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -174,14 +175,19 @@ export default class Changes extends View {
   }
 
   // Runs git commands in order for one button; the first failure stops the rest and shows in the note.
-  git(cx, name, steps, done) {
+  // `net`: they talk to a remote, so when git asks for a password the sign-in dialog takes over from that step.
+  git(cx, name, steps, done, { net = false } = {}) {
     if (!this.root || this.busy || this.loading || this.context !== key()) return;
     const root = this.root, on = this.on, context = this.context;
     this.busy = name; this.note = null;
     cx.spawn(async (cx) => {
       try {
-        for (const args of steps) {
-          const r = await exec("git", args, { cwd: root, on });
+        for (const [i, args] of steps.entries()) {
+          const r = net ? await runGit(exec, writeTextFile, args, { cwd: root, on }) : await exec("git", args, { cwd: root, on });
+          if (r.asked) {
+            openOverlay({ frame: "none", mod: "omarchy-changes", kind: "dialog", width: 460, height: 300, props: { role: "auth", ctx: { root, on }, op: { name, steps: steps.slice(i) }, asked: r.asked } });
+            return;
+          }
           if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
         }
         if (key() === context) done?.();
@@ -193,7 +199,19 @@ export default class Changes extends View {
 
   push(cx) {
     const s = this.sync;
-    this.git(cx, "Push", [s?.upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]]);
+    this.git(cx, "Push", [s?.upstream ? ["push"] : ["push", "-u", "origin", "HEAD"]], null, { net: true });
+  }
+
+  // The Merge dialog works on this snapshot: it refuses to merge if the branch moves meanwhile.
+  openMerge(cx) {
+    const s = this.sync;
+    if (!this.root || this.busy || !s || s.branch === "detached HEAD") return;
+    const root = this.root, on = this.on;
+    cx.spawn(async () => {
+      const head = await exec("git", [...READ, "rev-parse", "-q", "--verify", "HEAD"], { cwd: root, on });
+      if (head.code !== 0) { this.note = "Merge needs a first commit on this branch"; cx.notify(); return; }
+      openOverlay({ frame: "none", mod: "omarchy-changes", kind: "dialog", width: 520, height: 600, props: { role: "merge", ctx: { root, on, current: s.branch, head: head.stdout.trim() } } });
+    });
   }
 
   // Local branches, then remote-only ones by short name (`git switch` creates the tracking branch).
@@ -271,9 +289,10 @@ export default class Changes extends View {
         .child(svg("mods/omarchy-changes/branch.svg").size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().text_size(12).child(s ? `${s.branch}${s.upstream ? "" : " · no upstream"}` : ""))
         .child(svg("mods/omarchy-changes/chevron-down.svg").size(12).flex_none().text_color(t.muted)))
-      .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]])))
-      .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]]), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", color: t.ansi3 }))
+      .child(this.syncButton(t, "Fetch", "fetch", "Fetch from remote", (cx) => this.git(cx, "Fetch", [["fetch", "--prune"]], null, { net: true })))
+      .child(this.syncButton(t, "Pull", "pull", "Pull (fast-forward only)", (cx) => this.git(cx, "Pull", [["pull", "--ff-only"]], null, { net: true }), { enabled: Boolean(s?.upstream), count: s?.behind, arrow: "↓", color: t.ansi3 }))
       .child(this.syncButton(t, "Push", "push", s?.upstream ? "Push commits" : "Push and set upstream to origin", (cx) => this.push(cx), { enabled: s?.branch !== "detached HEAD", count: s?.ahead, arrow: "↑", color: t.ansi4 }))
+      .child(this.syncButton(t, "Merge", "merge", "Merge another branch into this one", (cx) => this.openMerge(cx), { enabled: Boolean(s) && s.branch !== "detached HEAD" }))
       .child(this.syncButton(t, "Stash", "stash", "Stash all changes", (cx) => this.git(cx, "Stash", [["stash", "push", "-u"]]), { enabled: this.files.length > 0 }))
       .child(this.syncButton(t, "Pop", "unstash", s?.stashes ? `Pop latest stash (${s.stashes} saved)` : "Pop stash (none saved)", (cx) => this.git(cx, "Pop", [["stash", "pop"]]), { enabled: Boolean(s?.stashes) }));
   }

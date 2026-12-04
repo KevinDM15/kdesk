@@ -10,7 +10,7 @@ case "$command_name" in
   -h | --help) command_name=help ;;
 esac
 case "$command_name" in
-  init | status | diff | files | save | restore | install | help | guard) ;;
+  init | status | diff | files | check | save | restore | install | help | guard) ;;
   *)
     echo "kdesk: unknown command '$command_name' (see: kdesk help)" >&2
     exit 2

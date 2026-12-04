@@ -79,6 +79,7 @@ pushed); its **Save** button opens a tab running `kdesk save`.
 | `kdesk status` | which tracked files changed |
 | `kdesk diff` | the changes, new files included |
 | `kdesk files` | every file that would be in the repository |
+| `kdesk check` | what `kdesk save` would refuse (a secret), found now; saves nothing |
 | `kdesk save "message"` | copy notes locally, check for secrets, show the files, commit, offer to push |
 | `kdesk restore` | bring the saves made on your other machines (forward only: saves made only here are kept), then put the files into `$HOME`, backing up what they replace |
 | `kdesk install` | run the installer |
