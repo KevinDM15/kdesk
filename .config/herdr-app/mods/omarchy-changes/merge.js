@@ -6,11 +6,11 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, theme, exec, writeTextFile, notify } from "herdr";
 import { surface, button, dialogHeader, UI } from "./ui.js";
+import { diffColors } from "./appearance.js";
 import { runGit } from "./gitauth.js";
 import { listRefs, pickTarget, preview, mergeState, startMerge, abortMerge } from "./mergeplan.js";
 import { gitError } from "./graph/git.js";
 
-const STATUS_COLOR = { A: "ansi2", D: "ansi1", M: "ansi3" };
 
 export class MergeDialog {
   init(cx) {
@@ -177,7 +177,7 @@ export class MergeDialog {
       .children(p.commits.slice(0, 8).map((c) => h_flex().gap(8).text_size(12).child(div().flex_none().text_color(t.dim).child(c.hash)).child(div().min_w(0).truncate().child(c.subject))))
       .when(p.count > 8, (el) => el.child(div().text_size(12).text_color(t.dim).child(`and ${p.count - 8} more`)))
       .child(div().pt(10).pb(4).font_semibold().child(`${p.files.length} file${p.files.length === 1 ? "" : "s"} change`))
-      .children(files.map((f) => h_flex().gap(8).text_size(12).child(div().w(12).flex_none().text_color(t[STATUS_COLOR[f.status] ?? "muted"]).child(f.status)).child(div().min_w(0).truncate().child(f.path))))
+      .children(files.map((f) => h_flex().gap(8).text_size(12).child(div().w(12).flex_none().text_color({ A: diffColors(t).added, D: diffColors(t).removed, M: t.ansi3 }[f.status] ?? t.muted).child(f.status)).child(div().min_w(0).truncate().child(f.path))))
       .when(more > 0, (el) => el.child(div().text_size(12).text_color(t.dim).child(`and ${more} more`)))
       .child(div().pt(10).text_size(12.5).text_color(p.conflicts === null ? t.muted : p.conflicts.length ? t.ansi1 : t.ansi2)
         .child(p.conflicts === null ? "Couldn't check for conflicts." : p.conflicts.length ? `Conflicts in ${p.conflicts.length} file${p.conflicts.length === 1 ? "" : "s"}: ${p.conflicts.slice(0, 6).join(", ")}${p.conflicts.length > 6 ? "…" : ""}` : "No conflicts."));

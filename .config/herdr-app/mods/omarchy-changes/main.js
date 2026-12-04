@@ -1,5 +1,5 @@
 import { View, div, image, svg } from "gpui-kit";
-import { fileAppearance, gitStatus, statusColor } from "./appearance.js";
+import { fileAppearance, gitStatus, statusColor, diffColors } from "./appearance.js";
 import { tokenize, langFor } from "./highlight.js";
 import { initBranches } from "./branches.js";
 import { runGit } from "./gitauth.js";
@@ -302,8 +302,14 @@ export default class Changes extends View {
     const { kind, number, text } = row;
     const line = (el) => wrap ? el.min_h(20).whitespace_normal() : el.h(20).truncate();
     if (kind === "@") return line(div().w_full().px(12).flex_none().bg(t.raised).text_color(t.dim)).child(text);
-    return h_flex().w_full().when(wrap, (e) => e.min_h(20).items_start()).when(!wrap, (e) => e.h(20)).flex_none().gap(10).when(kind === "+", (e) => e.bg(t.ansi2 + "18")).when(kind === "-", (e) => e.bg(t.ansi1 + "18"))
+    // The sign column says which side a line is on: with syntax colors, an edited line's old and new
+    // versions otherwise read the same.
+    const sign = kind === "+" ? "+" : kind === "-" ? "−" : "";
+    const dc = diffColors(t), tint = kind === "+" ? dc.added : kind === "-" ? dc.removed : null;
+    return h_flex().w_full().when(wrap, (e) => e.min_h(20).items_start()).when(!wrap, (e) => e.h(20)).flex_none().gap(6).when(Boolean(tint), (e) => e.bg(tint + "2a"))
+      .child(div().w(2).h_full().flex_none().when(Boolean(tint), (e) => e.bg(tint)))
       .child(div().w(30).flex_none().text_right().text_color(t.dim).child(number === undefined ? "" : String(number)))
+      .child(div().w(10).flex_none().font_semibold().text_color(tint ?? t.dim).child(sign))
       .child(this.lang
         ? line(h_flex().flex_1().min_w(0).when(wrap, (e) => e.flex_wrap()).text_color(t.foreground))
             .children((row.tokens ??= tokenize(text, this.lang)).flatMap(([cls, s]) => (wrap ? s.match(/\S+\s*|\s+/g) ?? [] : [s]).map((piece) => {
@@ -311,7 +317,7 @@ export default class Changes extends View {
               const color = this.syntaxColor(cls, t);
               return color ? el.text_color(color) : el;
             })))
-        : line(div().flex_1().min_w(0)).text_color(kind === "+" ? t.ansi2 : kind === "-" ? t.ansi1 : t.foreground).child(text));
+        : line(div().flex_1().min_w(0)).text_color(tint ?? t.foreground).child(text));
   }
 
   syntaxColor(cls, t) {
@@ -341,7 +347,7 @@ export default class Changes extends View {
     // Asked by the Files panel's menu: open this file's diff (once per request).
     const want = shared("omarchy-changes.focus");
     if (want?.path && want.at !== this.focusAt) { this.focusAt = want.at; if (this.open !== want.path) this.pick(want.path, cx); }
-    const t = theme(), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
+    const t = theme(), dc = diffColors(t), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const wrap = shared("omarchy-changes.wrap") === true, graph = props()?.graph;
     const listH = this.listH ?? Math.min(200, Math.max(44, this.files.length * 28 + 12));
@@ -361,7 +367,7 @@ export default class Changes extends View {
         .child(headButton("changes-wrap", "Wrap", wrap, () => setShared("omarchy-changes.wrap", !wrap)))
         .child(div().text_size(11).text_color(t.muted).child("CHANGES"))
         .child(div().px(5).py(1).rounded(0).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
-        .child(div().flex_1()).child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
+        .child(div().flex_1()).child(div().text_size(11).text_color(dc.added).child(`+${add}`)).child(div().text_size(11).text_color(dc.removed).child(`−${del}`)))
       .when(Boolean(this.root), (e) => e.child(this.syncRow(t)))
       .when(Boolean(this.root && this.branches), (e) => e.child(this.branchList(t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).p(8).on_size_change((size) => { this.bodyH = size.height / (settings().zoom ?? 1); })
@@ -372,7 +378,7 @@ export default class Changes extends View {
             .child(div().w(14).text_size(11).text_color(statusColor(f.status, t)).child(f.status))
             .child(image(`mods/omarchy-changes/icons/${fileAppearance(name).icon}.svg`).size(16).flex_none())
             .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().max_w(260).min_w(0).truncate().text_color(statusColor(f.status, t)).child(name)))
-            .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+            .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(dc.added).child(`+${f.add}`))).when(f.del > 0, (e) => e.child(div().text_size(11).text_color(dc.removed).child(`−${f.del}`)));
         })).when(!this.files.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : this.root ? "No uncommitted changes" : "No folder")))))
         .when(this.limited, el => el.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 1,000 changed files")))
         // The gap between list and diff is the drag handle; a double-click fits the list to its files again.
