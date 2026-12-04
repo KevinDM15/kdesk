@@ -2,8 +2,8 @@
   "zoom": 1,
   "sounds": {
     "enabled": true,
-    "done": "sounds/futuristic-done.mp3",
-    "blocked": "sounds/futuristic-blocked.mp3"
+    "done": "sounds/tech-done.mp3",
+    "blocked": "sounds/tech-blocked.mp3"
   },
   "font_ligatures": false,
   "minimum_contrast": 1,
