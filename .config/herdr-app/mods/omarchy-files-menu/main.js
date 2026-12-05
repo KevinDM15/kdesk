@@ -9,6 +9,7 @@ import { props, closeOverlay, openOverlay, run, setShared, shared, exec, notify,
 import { baseName, dirName, copyName } from "./ops.js";
 import { opsOn } from "./remote.js";
 import { revealArgv } from "./reveal.js";
+import { openInZed } from "./zed.js";
 
 const opsFor = on => opsOn(exec, on ?? null);            // the file operations, run on that machine
 // A fixed red: destructive actions must look dangerous in every theme (hackerman, for one, has no red at all).
@@ -38,7 +39,8 @@ export default class FilesMenu extends View {
     if (checking() || !p?.overlay) return;
     this.error = null; this.busy = false;
     if (p.mode === "run") {                                // the keyboard's paste: no window, just do it and close
-      cx.spawn(async () => { try { await pasteInto(p.root, p.dest, p.on); } finally { closeOverlay(p.overlay); } });
+      // Also how the Changes panel opens a file in Zed (action "zed"), so the launcher lives in one place.
+      cx.spawn(async () => { try { await (p.action === "zed" ? openInZed(p.root, p.abs, p.on, p.line ?? null) : pasteInto(p.root, p.dest, p.on)); } finally { closeOverlay(p.overlay); } });
       return;
     }
     if (p.mode === "prompt" && p.action !== "delete" && !p.paths) {
@@ -58,6 +60,11 @@ export default class FilesMenu extends View {
       setShared("launch.request", { name: "nvim", file: p.abs, on: p.on ?? null, at: Date.now() });
       run("mod.open", { name: "omarchy-launch-nvim" });
       return closeOverlay(p.overlay);
+    }
+    if (id === "zed") {
+      // Closing the menu stops its script: close once Zed has the paths.
+      cx.spawn(async () => { try { await openInZed(p.root, p.abs, p.on ?? null); } finally { closeOverlay(p.overlay); } });
+      return;
     }
     if (id === "diff") {
       cx.spawn(async () => {

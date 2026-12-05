@@ -1,7 +1,7 @@
 // Changes panel: removed lines are red and added ones green, whatever the theme's ANSI colors are.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { diffColors } from "../../.config/herdr-app/mods/omarchy-changes/appearance.js";
+import { diffColors, firstChangedLine } from "../../.config/herdr-app/mods/omarchy-changes/appearance.js";
 
 const hue = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -32,4 +32,13 @@ test("a light theme without usable colors gets darker ones that read on white", 
 test("grey or missing colors are not taken for red or green", () => {
   const c = diffColors({ background: "#000000", ansi1: "#888888" });
   assert.ok(isRed(c.removed) && isGreen(c.added));
+});
+
+test("the first changed line of a diff, in the new file", () => {
+  const diff = (...l) => firstChangedLine(l);
+  assert.equal(diff("@@ -10,3 +12,4 @@", " a", "+b", " c"), 13);
+  // Only a deletion: the line where the removed text was.
+  assert.equal(diff("@@ -5,3 +5,2 @@", " a", "-b", " c"), 6);
+  assert.equal(diff("@@ -1,0 +1,1 @@", "+new"), 1);
+  assert.equal(diff(), null);
 });

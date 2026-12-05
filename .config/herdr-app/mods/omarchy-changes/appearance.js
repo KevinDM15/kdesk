@@ -105,3 +105,16 @@ export function diffColors(t) {
     added: hueIn(t.ansi2, 80, 170) ? t.ansi2 : light ? "#1a7f37" : "#3fb950",
   };
 }
+
+// Where a diff's first change is in the new file (null: no change). A deletion points at the line after the gap.
+export function firstChangedLine(lines) {
+  let next = 0;
+  for (const line of lines) {
+    const match = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
+    if (match) { next = +match[1]; continue; }
+    if (line[0] === "+") return next;
+    if (line[0] === "-") return Math.max(1, next);
+    if (line[0] === " ") next++;
+  }
+  return null;
+}

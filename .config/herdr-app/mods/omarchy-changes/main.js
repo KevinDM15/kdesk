@@ -1,5 +1,5 @@
 import { View, div, image, svg } from "gpui-kit";
-import { fileAppearance, gitStatus, statusColor, diffColors } from "./appearance.js";
+import { fileAppearance, gitStatus, statusColor, diffColors, firstChangedLine } from "./appearance.js";
 import { tokenize, langFor } from "./highlight.js";
 import { initBranches } from "./branches.js";
 import { runGit } from "./gitauth.js";
@@ -155,7 +155,7 @@ export default class Changes extends View {
     // scrolls to counts characters, and a tab drawn as one would leave long lines cut off.
     lines = lines.map((line) => line.includes("\t") ? line[0] + line.slice(1).replace(/[^\t]*\t/g, (run) => run.slice(0, -1).padEnd((Math.floor((run.length - 1) / 4) + 1) * 4)) : line);
     this.lang = langFor(this.open);
-    this.rows = diffRows(lines);
+    this.rows = diffRows(lines); this.firstLine = firstChangedLine(lines);
     // The text column's width (the gutter is fixed): 11px JetBrains Mono is about 6.6px a character.
     this.diffWidth = Math.max(300, ...lines.map(line => line.length * 6.7 + 80));
     this.diffX = 0;
@@ -393,6 +393,10 @@ export default class Changes extends View {
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .when(Boolean(graph), (e) => e.child(headButton("changes-graph", "Graph", false, () => run("layout.select", { stack: "changes", child: graph }), "mods/omarchy-changes/graph.svg")))
         .child(headButton("changes-wrap", "Wrap", wrap, () => setShared("omarchy-changes.wrap", !wrap)))
+        // The open file in Zed, through the Files menu's launcher (here, or over ssh on the space's machine).
+        .when(Boolean(this.root && this.open && this.files.find((f) => f.path === this.open && f.status !== "D")), (e) => e.child(headButton("changes-zed", "Zed", false, () =>
+          openOverlay({ mod: "omarchy-files-menu", kind: "popup", at: { x: 0, y: 0 }, width: 1, height: 1, frame: "none",
+            props: { mode: "run", action: "zed", root: this.root, abs: `${this.root}/${this.open}`, on: this.on ?? null, line: this.firstLine } }))))
         .child(div().text_size(11).text_color(t.muted).child("CHANGES"))
         .child(div().px(5).py(1).rounded(0).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
         .child(div().flex_1()).child(div().text_size(11).text_color(dc.added).child(`+${add}`)).child(div().text_size(11).text_color(dc.removed).child(`−${del}`)))

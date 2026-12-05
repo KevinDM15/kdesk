@@ -28,7 +28,7 @@ export function menuItems({ isDir, changed, clip, git, gone, remote, reveal = "R
     items.push(["Copy path", "copypath"], ["Copy relative path", "copyrel"]);
     return items;
   }
-  if (!isDir) items.push(["Open in nvim", "open"], ["Preview", "preview"]);
+  if (!isDir) items.push(["Open in nvim", "open"], ["Open in Zed", "zed"], ["Preview", "preview"]);
   if (changed) items.push(["View diff", "diff"]);
   items.push(...gitRows(git));
   if (items.length) items.push(null);
