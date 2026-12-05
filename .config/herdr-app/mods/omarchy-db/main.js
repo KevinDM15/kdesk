@@ -586,6 +586,11 @@ export default class Db extends View {
           .on_click((_e, cx) => { cx.stop_propagation(); this.deleteScript(name, cx); }).child("✕")))));
   }
 
+  // A height saved in a taller panel would push the results out of sight: the results keep their minimum.
+  editorFits() {
+    return this.mainHeight ? Math.max(EDITOR_MIN, Math.min(this.editorHeight, this.mainHeight - RESULTS_MIN - 80)) : this.editorHeight;
+  }
+
   // While the line under the editor is held: the editor follows the pointer, both sides keeping their minimum.
   dragSplit(e, cx) {
     if (!this.split) return;
@@ -868,7 +873,7 @@ export default class Db extends View {
             .on_click((_e, cx) => this.runSql(this.editorSql(), cx))
             .child(svg("mods/omarchy-http/icons/send.svg").size(11)).child(this.busy ? "Running…" : "Run")))
         .when(Boolean(c), el => el.child(this.fileBar(t)))
-        .child(div().id("sql-box").relative().h(this.editorHeight).flex_none()
+        .child(div().id("sql-box").relative().h(this.editorFits()).flex_none()
           // Cmd/Ctrl+Enter and Cmd/Ctrl+S are key bindings (init), so they reach here before the editor would turn the
           // Enter into a new line over the selection.
           .key_context("OmarchyDbSql")
@@ -879,7 +884,7 @@ export default class Db extends View {
         // Drag this line to give the editor or the results more room.
         .child(div().id("sql-split").h(7).flex_none().cursor_row_resize().flex().items_center()
           .bg(this.split ? t.accent + "33" : t.foreground + "00").hover(s => s.bg(t.accent + "22"))
-          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.split = { y: e.position.y, h: this.editorHeight }; cx.notify(); })
+          .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.split = { y: e.position.y, h: this.editorFits() }; cx.notify(); })
           .child(div().h(1).w_full().bg(this.split ? t.accent : t.border)))
         .child(this.resultView(t)))
       .when(Boolean(this.modal), el => el.child(this.modalView(t)));
