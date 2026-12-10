@@ -7,7 +7,6 @@
 import { keyEvent, keyName } from "./modkit.js";
 import { MODES } from "./modes.js";
 import { actionFor, chipsOf, toggleKeys } from "./keymap.js";
-import { takeKeyboard } from "./modkit.js";
 
 // The keys every view has.
 const EVERYWHERE = [
@@ -42,19 +41,18 @@ export function runCommand(view, command, cx) {
   // The app moved its focus here (pane.go, a popup over it closed).
   if (command === "focus") {
     view.viaApp = true;
-    if (view.afterFocus === "input") {
-      view.afterFocus = null;
-      view.commitInput.focus();
-    } else takeKeyboard(view, cx);
+    view.takeKeysBack(cx);
   }
   // cmd-shift-g showed the panel: the keyboard and the app's focus (its
   // file opens as the panel shows: placement.js, also after a hide this
   // list never saw).
-  // cmd-shift-g hides the panel in that space (placement.js hiddenBy).
+  // cmd-shift-g hides the panel in that tab: gitview closes there
+  // (placement.js hiddenIn), also when the list looks only after a show.
   else if (what === "hidden") {
-    if (view.cycle) view.onEdge(view.cycle.hiddenBy(arg), cx);
+    const tab = view.follow?.hiddenIn(arg);
+    if (tab) view.closeTab(tab, cx);
   } else if (command === "focus:panel") {
-    if (view.cycle) view.focusList(cx);
+    if (view.follow) view.focusList(cx);
   } else if (what === "discard") view.discardConfirmed(command, cx);
   else if (what === "key") view.key(keyEvent(arg), cx);
   else if (what === "file") view.selectPath(arg, cx);

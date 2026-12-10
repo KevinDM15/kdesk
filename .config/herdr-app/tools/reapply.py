@@ -6,12 +6,119 @@ Run it after every update of the omarchy mods:   python3 ~/.config/herdr-app/too
 Each patch is idempotent (skips when its marker is already there) and refuses to guess: if the upstream text it
 expects is gone, it prints "UPSTREAM CHANGED" and leaves that file alone. A copy `<file>.bak-pre-reapply` is saved
 before the first change to a file. Whole mods that are ours (omarchy-prs, -ports, -docker, -notes, -spotify, -fx,
--sysmon, -toolbar, -launch-*) are never overwritten by an update, and the layout is kept, so they are not here.
-"""
-import os, shutil, sys
+-sysmon, -toolbar, -launch-*) are never overwritten by an update, so they are not here.
 
-MODS = os.path.expanduser("~/.config/herdr-app/mods")
+Before those patches, the overlay: the bar's update copies EVERY file of herdr-omarchy's mods (and its layout) over
+ours, so each upstream file we changed is remembered in tools/overlay/ (our copy, plus `.base`: the upstream file it
+came from). After an update, our copy comes back; if upstream changed that file too, the two are merged like
+`git merge-file`. A merge that conflicts leaves the file as the update wrote it, writes `<file>.reapply-conflict`
+with the markers, and says UPSTREAM CHANGED: resolve by hand, then delete the .reapply-conflict file.
+"""
+import json, os, shutil, subprocess, sys, tempfile
+
+APP = os.path.expanduser("~/.config/herdr-app")
+MODS = os.path.join(APP, "mods")
+CLONE = os.path.expanduser("~/.cache/herdr-omarchy")   # the bar's clone of herdr-omarchy (omarchy-bar/update.js)
+OVERLAY = os.path.join(APP, "tools", "overlay")
+LAYOUT = "layouts/omarchy.json"
+PERSONAL = ("theme", "titlebar", "background")          # layout keys the update keeps from the person's file
 results = []
+conflicts = set()                                       # paths under APP waiting on a hand merge
+
+
+def read(path):
+    try:
+        return open(path).read()
+    except FileNotFoundError:
+        return None
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w").write(text)
+
+
+def applied_upstream():
+    """{path: text} of herdr-omarchy's files at the commit the bar applied last, or None."""
+    try:
+        sha = json.load(open(os.path.join(APP, "shared.json")))["omarchy-bar.update"]["sha"]
+        git = lambda *a: subprocess.run(["git", "-C", CLONE, *a], capture_output=True, check=True).stdout
+        paths = [p for p in git("ls-tree", "-r", "--name-only", sha, "mods/").decode().split("\n") if p] + [LAYOUT]
+    except (OSError, KeyError, TypeError, ValueError, subprocess.CalledProcessError):
+        return None
+    files = {}
+    for p in paths:
+        try:
+            files[p] = git("show", f"{sha}:{p}").decode()
+        except UnicodeDecodeError:
+            pass                                           # pictures: never edited by us
+    return files
+
+
+def layout_norm(text, personal_from=None):
+    """The layout as stable JSON text; `personal_from` lends its theme/titlebar/background."""
+    try:
+        data = json.loads(text)
+        if personal_from is not None:
+            mine = json.loads(personal_from)
+            for k in PERSONAL:
+                if k in mine:
+                    data[k] = mine[k]
+        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    except (ValueError, TypeError):
+        return text
+
+
+def merge3(live, base, ours):
+    """(merged text, clean?) of upstream's change (base -> live) and ours (base -> ours)."""
+    with tempfile.TemporaryDirectory() as d:
+        files = []
+        for name, text in (("upstream", live), ("base", base), ("ours", ours)):
+            files.append(os.path.join(d, name)); write(files[-1], text)
+        r = subprocess.run(["git", "merge-file", "-p", "-L", "upstream", "-L", "base", "-L", "ours", *files],
+                           capture_output=True, text=True)
+        return r.stdout, r.returncode == 0
+
+
+def overlay(upstream, restore):
+    """restore=True: bring our copies back over files an update replaced. Always: remember files we changed."""
+    for rel, up in upstream.items():
+        live_path, ours_path = os.path.join(APP, rel), os.path.join(OVERLAY, rel)
+        live, ours, base = read(live_path), read(ours_path), read(ours_path + ".base")
+        if live is None:
+            continue
+        if os.path.exists(live_path + ".reapply-conflict"):
+            conflicts.add(live_path)
+            results.append((f"overlay: {rel}", "UPSTREAM CHANGED: merge by hand, then delete its .reapply-conflict"))
+            continue
+        is_layout = rel == LAYOUT
+        replaced = (layout_norm(live) == layout_norm(up, live)) if is_layout else live == up
+        if not replaced:
+            if live != ours or up != base:                 # our edits, newer than the copy we keep
+                write(ours_path, live); write(ours_path + ".base", up)
+            continue
+        if not restore or ours is None or ours == live:
+            continue
+        if base == up:                                     # upstream didn't touch this file since our copy
+            write(live_path, ours)
+            results.append((f"overlay: {rel}", "RESTORED"))
+            continue
+        if is_layout:
+            live, base, ours = layout_norm(live), layout_norm(base, live), layout_norm(ours)
+        merged, clean = merge3(live, base, ours)
+        if clean:
+            write(live_path, merged); write(ours_path, merged); write(ours_path + ".base", up)
+            results.append((f"overlay: {rel}", "MERGED with upstream's changes"))
+        else:
+            write(live_path + ".reapply-conflict", merged); conflicts.add(live_path)
+            results.append((f"overlay: {rel}", f"UPSTREAM CHANGED: merge by hand, see {rel}.reapply-conflict"))
+
+
+UPSTREAM = applied_upstream()
+if UPSTREAM is None:
+    results.append(("overlay", f"skipped: no applied herdr-omarchy commit in {CLONE}"))
+else:
+    overlay(UPSTREAM, restore=True)
 
 
 def patch(rel, marker, steps, label):
@@ -19,6 +126,8 @@ def patch(rel, marker, steps, label):
     path = os.path.join(MODS, rel)
     if not os.path.exists(path):
         results.append((label, "MISSING FILE " + rel)); return
+    if path in conflicts:
+        results.append((label, "waiting on the hand merge above")); return
     text = open(path).read()
     if marker in text:
         results.append((label, "already applied")); return
@@ -395,6 +504,37 @@ patch("omarchy-bar/main.js", "max_w(BRANCH_MAX)", [
         .when(Boolean(space.branch), (e) => e.child(div().id("bar-branch").flex_none().ml(8).max_w(BRANCH_MAX).truncate().tooltip(space.branch).text_color(t.dim).child(space.branch)))'''),
     ('import { fitLeft } from "./fitleft.js";', 'import { fitLeft } from "./fitleft.js";\nconst BRANCH_MAX = 220;   // px: a longer branch or folder is cut with …'),
 ], "bar: long branch cut")
+
+# keys.json: Mod Manager installs (gitview) add "macos"/"linux"/"windows" sections that this Herdr rejects, and
+# then NONE of the file's keys apply. This platform's keys move into their sections (a key already bound stays
+# as it is) and the three sections go.
+def fix_keys():
+    path = os.path.join(APP, "keys.json")
+    try:
+        keys = json.load(open(path))
+    except (OSError, ValueError):
+        return
+    platforms = [p for p in ("macos", "linux", "windows") if p in keys]
+    if not platforms:
+        return
+    here = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
+    for section, bound in (keys.get(here) or {}).items():
+        mine = keys.setdefault(section, {})
+        for key, action in bound.items():
+            mine.setdefault(key, action)
+    for p in platforms:
+        del keys[p]
+    if not os.path.exists(path + ".bak-pre-reapply"):
+        shutil.copy2(path, path + ".bak-pre-reapply")
+    write(path, json.dumps(keys, indent=2, ensure_ascii=False) + "\n")
+    results.append(("keys.json: per-platform sections", "APPLIED (this Herdr ignores the whole file with them)"))
+
+
+fix_keys()
+
+# Remember what the patches above just changed, so the next update gets it back too.
+if UPSTREAM is not None:
+    overlay(UPSTREAM, restore=False)
 
 width = max(len(l) for l, _ in results)
 for label, status in results:
