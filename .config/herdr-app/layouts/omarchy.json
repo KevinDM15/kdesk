@@ -36,7 +36,7 @@
             }
           },
           "size": {
-            "px": 354
+            "px": 240
           },
           "window_drag": true
         },
@@ -126,7 +126,8 @@
               "border": {
                 "width": 2,
                 "color": "border"
-              }
+              },
+              "radius": 10
             },
             {
               "id": "sidebar-lists",
@@ -146,7 +147,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 },
                 {
                   "id": "agents",
@@ -162,7 +164,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 },
                 {
                   "id": "spotify",
@@ -178,7 +181,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 }
               ],
               "size": {
@@ -213,7 +217,8 @@
               "border": {
                 "width": 2,
                 "color": "border"
-              }
+              },
+              "radius": 10
             },
             {
               "id": "work-body",
@@ -242,7 +247,7 @@
                         "width": 2,
                         "color": "accent"
                       },
-                      "radius": 0,
+                      "radius": 10,
                       "gap": 10,
                       "lone": true
                     }
@@ -327,11 +332,11 @@
                           }
                         }
                       ],
-                      "active": "files"
+                      "active": "changes"
                     }
                   ],
                   "size": {
-                    "px": 340
+                    "px": 534
                   },
                   "min": 280,
                   "max": 900,
@@ -340,7 +345,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 }
               ],
               "gap": 10
@@ -356,12 +362,12 @@
     }
   ],
   "background": {
-    "image": "backgrounds/omarchy/matte-black/0-ship-at-sea.webp",
+    "image": "backgrounds/omarchy/kanagawa/1-kanagawa.webp",
     "fit": "cover"
   },
   "theme": {
     "light": "tokyo-night",
-    "dark": "matte-black"
+    "dark": "kanagawa"
   },
   "font": "CaskaydiaMono Nerd Font",
   "ui_font": "CaskaydiaMono Nerd Font",

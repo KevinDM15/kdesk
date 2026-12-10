@@ -191,7 +191,7 @@ export default class Agents extends View {
       .tooltip(k.address)
       .pl(39)
       .pr(8)
-      .rounded(0)
+      .rounded(6)
       .h(24)
       .flex_none()
       .gap(0)
@@ -222,7 +222,7 @@ export default class Agents extends View {
       .flex_none()
       .ml(4)
       .p(2)
-      .rounded(0)
+      .rounded(6)
       .text_color(armed ? t.blocked : t.dim)
       .when(armed, (el) => el.bg(t.blocked + "26"))
       .cursor_pointer()
@@ -247,12 +247,12 @@ export default class Agents extends View {
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
     const color = t[a.status] ?? t.dim;
-    if (a.status === "working") return div().size(7).mx(3).flex_none().rounded(0).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(0).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(0).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    if (a.status === "working") return div().size(7).mx(3).flex_none().rounded(6).bg(t.working).loop("opacity", { from: 0.35, to: 1, period: 1200 });
+    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(6).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(6).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a hollow square; done: a filled one.
-    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(0).border(1).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(0).bg(a.status === "done" ? color : t.dim + "00");
+    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(6).border(1).border_color(t.idle ?? t.dim);
+    return div().size(7).mx(3).flex_none().rounded(6).bg(a.status === "done" ? color : t.dim + "00");
   }
 
   render(cx) {
@@ -297,7 +297,7 @@ export default class Agents extends View {
         .gap(3)
         .flex()
         .items_center()
-        .rounded(0)
+        .rounded(6)
         .text_size(11)
         .text_color(open ? t.dim : (t[top] ?? t.dim))
         .cursor_pointer()
@@ -357,7 +357,7 @@ export default class Agents extends View {
           .flex()
           .items_center()
           .justify_center()
-          .rounded(0)
+          .rounded(6)
           .border(1)
           .text_size(11)
           .font_bold()
@@ -375,7 +375,7 @@ export default class Agents extends View {
         .id(`pin-${a.address}`)
         .flex_none()
         .p(2)
-        .rounded(0)
+        .rounded(6)
         .text_color(t.dim)
         .cursor_pointer()
         .hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
@@ -405,7 +405,7 @@ export default class Agents extends View {
         .px(squeezed ? 6 : 8)
         .h(26)
         .flex_none()
-        .rounded(0)
+        .rounded(6)
         .border(1)
         .border_color(t.foreground + "00")
         .items_center()
@@ -497,7 +497,7 @@ export default class Agents extends View {
                 .id("ag-sort")
                 .text_size(11)
                 .p(3)
-                .rounded(0)
+                .rounded(6)
                 .text_color(t.dim)
                 .hover((s) => s.bg(t.foreground + "14").text_color(t.foreground))
                 .on_click(() => openOverlay({ frame: "none", mod: "omarchy-agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))

@@ -10,7 +10,7 @@ function modTabButton(id, mod, label, icon, t, stop, idle, hov, sel) {
   const tabs = space?.tabs ?? [];
   const pane = panes().find(p => p.mod === mod && tabs.some(tab => tab.id === p.tab));
   const on = Boolean(pane && tabs.find(tab => tab.id === pane.tab)?.active);
-  return h_flex().id(id).h_full().px(12).gap(6).flex_none().items_center().rounded(0).border_l(1).border_color(t.border)
+  return h_flex().id(id).h_full().px(12).gap(6).flex_none().items_center().rounded(7)
     .text_size(12).bg(on ? sel : idle).text_color(on ? t.foreground : t.muted)
     .hover(s => s.bg(on ? sel : hov)).on_mouse_down("left", stop)
     .on_click(() => (pane ? run("tab.select", { id: pane.tab }) : run("tab.new", { name: label, space: space?.id, mod, props: { space: space?.id } })))

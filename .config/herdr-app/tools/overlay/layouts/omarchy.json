@@ -126,7 +126,8 @@
               "border": {
                 "width": 2,
                 "color": "border"
-              }
+              },
+              "radius": 10
             },
             {
               "id": "sidebar-lists",
@@ -146,7 +147,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 },
                 {
                   "id": "agents",
@@ -162,7 +164,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 },
                 {
                   "id": "spotify",
@@ -178,7 +181,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 }
               ],
               "size": {
@@ -213,7 +217,8 @@
               "border": {
                 "width": 2,
                 "color": "border"
-              }
+              },
+              "radius": 10
             },
             {
               "id": "work-body",
@@ -242,7 +247,7 @@
                         "width": 2,
                         "color": "accent"
                       },
-                      "radius": 0,
+                      "radius": 10,
                       "gap": 10,
                       "lone": true
                     }
@@ -340,7 +345,8 @@
                   "border": {
                     "width": 2,
                     "color": "border"
-                  }
+                  },
+                  "radius": 10
                 }
               ],
               "gap": 10

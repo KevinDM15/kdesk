@@ -41,7 +41,7 @@ export function button(t, id, label, onClick, kind = "secondary") {
     .flex()
     .items_center()
     .justify_center()
-    .rounded(0)
+    .rounded(6)
     .border_1()
     .border_color(t.border)
     .bg(primary ? fill : t.chrome)
@@ -73,7 +73,7 @@ export function stepper(t, id, value, onMinus, onPlus) {
     .flex_none()
     .whitespace_nowrap()
     .items_center()
-    .rounded(0)
+    .rounded(6)
     .border_1()
     .border_color(t.border)
     .bg(t.raised)
@@ -90,24 +90,24 @@ export function toggle(t, id, on, onClick) {
     .h(22)
     .border_1()
     .border_color(on ? t.accent : t.border)
-    .rounded(0)
+    .rounded(6)
     .p(2)
     .cursor_pointer()
     .bg(on ? t.accent : t.background)
     .flex()
     .when(on, (el) => el.justify_end())
     .on_click(onClick)
-    .child(div().w(16).h(16).rounded(0).bg(on ? t.accent_foreground : t.muted));
+    .child(div().w(16).h(16).rounded(6).bg(on ? t.accent_foreground : t.muted));
 }
 
 
 export function surface(t, element, kind = "dialog") {
   const quiet = kind === "menu" || kind === "toast";
-  return element.rounded(0).border(quiet ? 1 : 2).border_color(quiet ? t.border : t.accent).bg(t.popover).text_color(t.foreground);
+  return element.rounded(6).border(quiet ? 1 : 2).border_color(quiet ? t.border : t.accent).bg(t.popover).text_color(t.foreground);
 }
 
 export function inputFrame(t, element, focused = false) {
-  return element.h(UI.inputHeight).px(10).rounded(0).border_1().border_color(focused ? t.accent : t.input)
+  return element.h(UI.inputHeight).px(10).rounded(6).border_1().border_color(focused ? t.accent : t.input)
     .bg(t.background).text_size(UI.text).text_color(t.foreground);
 }
 
@@ -118,7 +118,7 @@ export function dialogHeader(t, title, onClose) {
 }
 
 export function menuRow(t, element, selected = false) {
-  return element.whitespace_nowrap().h(UI.menuHeight).px(8).gap(9).rounded(0).items_center().border_l(2)
+  return element.whitespace_nowrap().h(UI.menuHeight).px(8).gap(9).rounded(6).items_center().border_l(2)
     .border_color(selected ? t.accent : "#00000000").text_color(t.foreground)
     .when(selected, el => el.bg(t.selected)).hover(s => s.bg(t.hover));
 }

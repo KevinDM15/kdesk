@@ -246,7 +246,7 @@ export default class AiUsage extends View {
         return h_flex().gap(5).items_center().flex_none()
           .child(div().whitespace_nowrap().text_color(t.dim).child(w.short))
           // Narrow windows: no bar, the percent carries the color instead.
-          .when(!narrow, el => el.child(div().relative().w(barW).h(6).bg(t.border).child(div().absolute().left(0).top(0).h_full().w(`${clamp(w.used)}%`).bg(c))))
+          .when(!narrow, el => el.child(div().relative().w(barW).h(6).rounded(3).bg(t.border).child(div().absolute().left(0).top(0).h_full().w(`${clamp(w.used)}%`).rounded(3).bg(c))))
           .child(div().whitespace_nowrap().text_color(narrow || stale || w.used >= 80 ? c : t.muted).child(`${w.used}%`));
       };
       return h_flex().gap(6).items_center().flex_none()
@@ -273,7 +273,7 @@ export default class AiUsage extends View {
         : u.error ? `fetch failed: ${u.error} · data from ${clock(Date.parse(u.fetched))}`
         : `updated ${clock(Date.parse(u.fetched))}`);
       const footer = [status, s.from?.omarchy === "codex" ? s.sub : null].filter(Boolean).join(" · ");
-      return v_flex().gap(10).p(10).rounded(0).border(1).border_color(stale ? t.border : t.input)
+      return v_flex().gap(10).p(10).rounded(6).border(1).border_color(stale ? t.border : t.input)
         .child(h_flex().gap(6).items_center().min_w(0)
           .child(this.icon(s, 14, stale))
           .child(div().flex_none().text_size(12.5).font_bold().text_color(t.foreground).child(title(s)))
@@ -289,7 +289,7 @@ export default class AiUsage extends View {
     return v_flex().w_full().h(props().height ?? 0).when(!props().below, el => el.justify_end()).child(surface(t, v_flex()).w_full().p(UI.padding).gap(UI.gap).text_size(12).text_color(t.muted)
       .child(h_flex().justify_between().items_center()
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(idle ? "AI usage (last seen)" : "AI usage"))
-        .child(div().id("refresh").px(6).py(2).rounded(0).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .child(div().id("refresh").px(6).py(2).rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => this.requestRefresh()).child("Refresh")))
       .when(!list.length, el => el.child(div().text_color(t.dim).child("No agent in view")))
       .children(list.map(section)));
@@ -315,7 +315,7 @@ function color(w, stale, t, s) {
 // The elapsed share of the window is drawn as a ghost fill: lit past it means running ahead of pace.
 function meter(w, stale, t, height, s) {
   const ghost = stale ? null : pace(w);
-  return div().relative().w_full().h(height).rounded(0).bg(t.border)
-    .when(ghost !== null, el => el.child(div().absolute().left(0).top(0).h_full().w(`${ghost * 100}%`).rounded(0).bg(t.dim).opacity(0.35)))
-    .child(div().absolute().left(0).top(0).h_full().w(`${clamp(w.used)}%`).rounded(0).bg(color(w, stale, t, s)));
+  return div().relative().w_full().h(height).rounded(6).bg(t.border)
+    .when(ghost !== null, el => el.child(div().absolute().left(0).top(0).h_full().w(`${ghost * 100}%`).rounded(6).bg(t.dim).opacity(0.35)))
+    .child(div().absolute().left(0).top(0).h_full().w(`${clamp(w.used)}%`).rounded(6).bg(color(w, stale, t, s)));
 }

@@ -53,7 +53,7 @@ export default class Toolbar extends View {
     const t = theme(), named = this.width >= 300;
     const stacked = this.width > 0 && this.width < NARROW;
     return h_flex().id(id).when(!stacked, el => el.flex_1()).when(stacked, el => el.flex_none().w_full()).min_w(0).h(26).gap(6)
-      .items_center().justify_center().relative().rounded(0)
+      .items_center().justify_center().relative().rounded(6)
       .border(1).border_color(t.foreground + "00").text_color(t.muted).cursor_pointer().tooltip(label)
       .hover(s => s.bg(t.foreground + "14").border_color(t.foreground + "40").text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -61,7 +61,7 @@ export default class Toolbar extends View {
       .child(busy ? svg("mods/omarchy-chrome/spinner.svg").size(14).flex_none().spin(900)
         : svg(icon.includes("/") ? icon : `mods/omarchy-chrome/${icon}.svg`).size(14).flex_none())
       .when(named, el => el.child(div().min_w(0).text_size(12).child(label.split(" ")[0])))
-      .when(dot, el => el.child(div().size(6).rounded(0).bg(t.accent).absolute().top(2).right(4)));
+      .when(dot, el => el.child(div().size(6).rounded(6).bg(t.accent).absolute().top(2).right(4)));
   }
 
   render() {

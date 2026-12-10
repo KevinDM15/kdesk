@@ -5,14 +5,14 @@
 export const PINNED = ["files", "changes", "notes"];
 
 const PANELS = [
-  { id: "graph", label: "Graph", icon: "mods/omarchy-tabs/icons/graph.svg" },
-  { id: "prs", label: "PRs", icon: "mods/omarchy-tabs/icons/prs.svg" },
-  { id: "ports", label: "Ports", icon: "mods/omarchy-tabs/icons/ports.svg" },
-  { id: "docker", label: "Docker", icon: "mods/omarchy-tabs/icons/docker.svg" },
+  { id: "graph", label: "Graph", hint: "Commit history", tint: "ansi5", icon: "mods/omarchy-tabs/icons/graph.svg" },
+  { id: "prs", label: "PRs", hint: "Pull requests", tint: "ansi2", icon: "mods/omarchy-tabs/icons/prs.svg" },
+  { id: "ports", label: "Ports", hint: "Listening ports", tint: "ansi6", icon: "mods/omarchy-tabs/icons/ports.svg" },
+  { id: "docker", label: "Docker", hint: "Containers and images", tint: "ansi4", icon: "mods/omarchy-tabs/icons/docker.svg" },
 ];
 const TABS = [
-  { id: "http", mod: "omarchy-http", label: "HTTP", icon: "mods/omarchy-tabs/icons/http.svg" },
-  { id: "db", mod: "omarchy-db", label: "DB", icon: "mods/omarchy-tabs/icons/db.svg" },
+  { id: "http", mod: "omarchy-http", label: "HTTP", hint: "API requests", tint: "ansi3", icon: "mods/omarchy-tabs/icons/http.svg" },
+  { id: "db", mod: "omarchy-db", label: "DB", hint: "SQL queries", tint: "ansi1", icon: "mods/omarchy-tabs/icons/db.svg" },
 ];
 
 // enabled: the panels this space can show; shownPanel: the open one (null when the panel is closed).

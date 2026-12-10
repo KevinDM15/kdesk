@@ -184,7 +184,7 @@ export default class FilesMenu extends View {
   }
 
   button(id, label, t, onClick, { danger = false, primary = false } = {}) {
-    return div().id(id).px(14).py(6).text_size(12).cursor_pointer().rounded(0).border_1()
+    return div().id(id).px(14).py(6).text_size(12).cursor_pointer().rounded(6).border_1()
       .border_color(danger ? DANGER : primary ? t.accent : t.border)
       .bg(danger ? DANGER + "22" : primary ? t.accent + "22" : t.foreground + "00")
       .text_color(danger ? DANGER : t.foreground)
@@ -219,7 +219,7 @@ export default class FilesMenu extends View {
       // p.items comes from the Files panel (menuitems.js): [label, id, tone?] or null for a divider.
       return v_flex().size_full().p(5).text_size(12.8).children((p.items ?? []).map((it, i) => it === null
         ? div().mx(7).my(4).h(1).bg(t.border)
-        : div().id(`fm-${i}`).h(28).px(10).flex().items_center().rounded(0).cursor_pointer()
+        : div().id(`fm-${i}`).h(28).px(10).flex().items_center().rounded(6).cursor_pointer()
             .text_color(it[2] === "danger" ? DANGER : t.foreground)
             .hover(s => s.bg(t.foreground + "14"))
             .on_click((_e, cx) => this.choose(it[1], cx)).child(it[0])));
@@ -234,7 +234,7 @@ export default class FilesMenu extends View {
     return v_flex().size_full().p(14).gap(10)
       .child(div().text_size(13).font_semibold().text_color(t.foreground).child(title))
       .child(div().text_size(11).text_color(t.dim).child(hint))
-      .when(p.action !== "delete", el => el.child(Input.new(this.input).w_full().h(30).px(8).items_center().rounded(0).border_1()
+      .when(p.action !== "delete", el => el.child(Input.new(this.input).w_full().h(30).px(8).items_center().rounded(6).border_1()
         .border_color(this.error ? DANGER : t.accent).bg(t.background).text_size(13).text_color(t.foreground)))
       .when(Boolean(this.error), el => el.child(div().text_size(12).text_color(DANGER).child(this.error)))
       .child(div().flex_1())

@@ -275,7 +275,7 @@ export default class Changes extends View {
 
   syncButton(t, name, icon, tip, onClick, { enabled = true, count = 0, arrow = "", color } = {}) {
     const on = enabled && Boolean(this.root) && !this.busy && !this.loading;
-    return h_flex().id(`git-${name}`).h(28).px(7).gap(4).items_center().flex_none().rounded(0).border_1().border_color(t.background)
+    return h_flex().id(`git-${name}`).h(28).px(7).gap(4).items_center().flex_none().rounded(6).border_1().border_color(t.background)
       .bg(count > 0 ? color + "1f" : t.foreground + "0a")
       .tooltip(tip).accessibility_label(count > 0 ? `${tip}, ${count} ${arrow === "↓" ? "behind" : "ahead"}` : tip)
       .when(on, (e) => e.cursor_pointer().hover((s) => s.bg(t.foreground + "14").border_color(t.foreground + "40")).on_click((_e, cx) => onClick(cx)))
@@ -382,7 +382,7 @@ export default class Changes extends View {
     const headButton = (id, label, on, onClick, icon) => h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().border_1().cursor_pointer().text_size(11)
       .border_color(on ? t.accent : t.border).text_color(on ? t.accent : t.muted).hover((s) => s.text_color(t.foreground)).on_click(onClick)
       .when(Boolean(icon), (e) => e.child(svg(icon).size(12))).child(label);
-    return v_flex().id("changes").size_full().min_h(0).rounded(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return v_flex().id("changes").size_full().min_h(0).rounded(6).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_mouse_move((e, cx) => this.moveDrag(e, cx))
       .on_mouse_up("left", (_e, cx) => this.endDrag(cx))
       .on_hover((hovered, cx) => { if (!hovered) this.endDrag(cx); })
@@ -398,14 +398,14 @@ export default class Changes extends View {
           openOverlay({ mod: "omarchy-files-menu", kind: "popup", at: { x: 0, y: 0 }, width: 1, height: 1, frame: "none",
             props: { mode: "run", action: "zed", root: this.root, abs: `${this.root}/${this.open}`, on: this.on ?? null, line: this.firstLine } }))))
         .child(div().text_size(11).text_color(t.muted).child("CHANGES"))
-        .child(div().px(5).py(1).rounded(0).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
+        .child(div().px(5).py(1).rounded(6).text_size(10).text_color(t.muted).child(`${this.files.length} files`))
         .child(div().flex_1()).child(div().text_size(11).text_color(dc.added).child(`+${add}`)).child(div().text_size(11).text_color(dc.removed).child(`−${del}`)))
       .when(Boolean(this.root), (e) => e.child(this.syncRow(t)))
       .when(Boolean(this.root && this.branches), (e) => e.child(this.branchList(t)))
       .child(v_flex().id("changes-body").flex_1().min_h(0).p(8).on_size_change((size) => { this.bodyH = size.height / (settings().zoom ?? 1); })
-        .child(v_flex().id("changes-list").flex_none().h(listH).overflow_y_scrollbar().p(6).rounded(0).bg(t.chrome).children(this.files.map((f) => {
+        .child(v_flex().id("changes-list").flex_none().h(listH).overflow_y_scrollbar().p(6).rounded(6).bg(t.chrome).children(this.files.map((f) => {
           const parts = f.path.split("/"), name = parts.pop();
-          return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(0).cursor_pointer().relative().when(this.open === f.path, (e) => e.bg(t.foreground + "2e")).hover((s) => s.bg(this.open === f.path ? t.foreground + "2e" : t.foreground + "14")).on_click((_e, cx) => this.pick(f.path, cx))
+          return h_flex().id(`change-${f.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer().relative().when(this.open === f.path, (e) => e.bg(t.foreground + "2e")).hover((s) => s.bg(this.open === f.path ? t.foreground + "2e" : t.foreground + "14")).on_click((_e, cx) => this.pick(f.path, cx))
             .when(this.open === f.path, (e) => e.child(div().absolute().left_0().top_0().bottom_0().w(2).bg(t.accent)))
             .child(div().w(14).text_size(11).text_color(statusColor(f.status, t)).child(f.status))
             .child(image(`mods/omarchy-changes/icons/${fileAppearance(name).icon}.svg`).size(16).flex_none())
@@ -422,7 +422,7 @@ export default class Changes extends View {
           })
           .child(div().w_full().h(1).when(Boolean(this.drag), (e) => e.bg(t.accent)))
           .hover((s) => s.bg(t.border)))
-        .child(div().id("changes-diff-container").flex_1().min_h(0).relative().rounded(0).overflow_hidden().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
+        .child(div().id("changes-diff-container").flex_1().min_h(0).relative().rounded(6).overflow_hidden().font_family(settings().font_family ?? "JetBrains Mono").text_size(11)
           .on_size_change((size, cx) => { const w = size.width / (settings().zoom ?? 1); if (Math.abs(w - (this.diffViewW ?? 0)) > 2) { this.diffViewW = w; this.diffX = Math.min(this.diffX ?? 0, this.maxDiffX()); cx.notify(); } })
           // Sideways: a trackpad's horizontal swipe, or Shift with the wheel. Up and down stay the list's.
           .on_scroll_wheel((e, cx) => {
@@ -447,7 +447,7 @@ export default class Changes extends View {
       )
       .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
       .child(h_flex().flex_none().p(10).gap(8)
-        .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(0).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("commit").h(32).px(14).flex().items_center().rounded(0).bg(enabled ? t.accent : t.foreground + "0a").text_color(enabled ? t.background : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : "Commit")));
+        .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
+        .child(div().id("commit").h(32).px(14).flex().items_center().rounded(6).bg(enabled ? t.accent : t.foreground + "0a").text_color(enabled ? t.background : t.dim).text_size(12).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(this.busy === "Commit" ? "Committing…" : "Commit")));
   }
 }

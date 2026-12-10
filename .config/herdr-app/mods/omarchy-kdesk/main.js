@@ -41,13 +41,13 @@ export default class Kdesk extends View {
     if (!v) return div();
     const color = v.tone === "ok" ? t.ansi2 : t.accent;
     return h_flex().size_full().items_center().justify_end().pr(4)
-      .child(h_flex().id("kdesk-chip").h(22).px(9).gap(7).items_center().border_1().border_color(t.border)
+      .child(h_flex().id("kdesk-chip").h(22).px(9).gap(7).items_center().rounded(7).border_1().border_color(t.border)
         .bg(t.foreground + "08").text_size(12)
         .when(v.save, el => el.cursor_pointer().hover(s => s.bg(t.foreground + "14")).on_click(() => this.open()))
-        .child(div().size(6).flex_none().bg(color))
+        .child(div().size(6).rounded(3).flex_none().bg(color))
         .child(div().flex_none().text_color(t.dim).child("kdesk"))
         .child(div().flex_none().text_color(v.save ? t.foreground : t.muted).child(v.text))
-        .when(v.save, el => el.child(div().flex_none().px(6).text_size(11).bg(t.accent).text_color(t.background).child("Save"))));
+        .when(v.save, el => el.child(div().flex_none().px(7).rounded(4).font_semibold().text_size(11).bg(t.accent).text_color(t.background).child("Save"))));
   }
 
   // ---- the dialog ----
@@ -94,7 +94,7 @@ export default class Kdesk extends View {
   }
 
   button(id, label, t, onClick, primary) {
-    return div().id(id).px(14).py(6).text_size(12).cursor_pointer().border_1()
+    return div().id(id).px(14).py(6).rounded(7).text_size(12).cursor_pointer().border_1()
       .border_color(primary ? t.accent : t.border).bg(primary ? t.accent + "22" : t.foreground + "00")
       .text_color(t.foreground).hover(s => s.bg(t.foreground + "14"))
       .on_click((_e, cx) => onClick(cx)).child(label);
@@ -123,14 +123,14 @@ export default class Kdesk extends View {
         .child(div().text_size(14).font_semibold().text_color(t.foreground).child("Save your setup"))
         .child(div().flex_1())
         .child(div().text_size(11).text_color(t.dim).child(what)))
-      .child(v_flex().px(10).py(6).border_1().border_color(t.border).bg(t.background).children(list)
+      .child(v_flex().px(10).py(6).rounded(8).border_1().border_color(t.border).bg(t.background).children(list)
         .when(more > 0, el => el.child(div().h(20).text_color(t.dim).child(`and ${more} more`))))
       .child(h_flex().gap(8).items_center()
-        .child(Input.new(this.message).flex_1().min_w(0).h(32).px(8).items_center().border_1()
+        .child(Input.new(this.message).flex_1().min_w(0).h(32).px(8).items_center().rounded(7).border_1()
           .border_color(this.error ? t.ansi1 : t.accent).bg(t.background).text_size(13).text_color(t.foreground))
         // Writes a message from the changed files; it can still be edited or replaced.
         .when(Boolean(files?.length), el => el.child(div().id("kd-generate").h(32).px(10).flex().flex_none().items_center()
-          .text_size(12).cursor_pointer().border_1().border_color(t.border).text_color(t.foreground)
+          .text_size(12).cursor_pointer().rounded(7).border_1().border_color(t.border).text_color(t.foreground)
           .hover(s => s.bg(t.foreground + "14"))
           .on_click((_e, cx) => { this.message.set_value(suggestMessage(files)); this.message.focus(); this.error = null; cx.notify(); })
           .child("Generate message"))))

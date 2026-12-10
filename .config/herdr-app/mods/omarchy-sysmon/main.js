@@ -36,7 +36,7 @@ export default class Sysmon extends View {
       .child(div().text_size(11).text_color(t.dim).child(label))
       .child(div().text_size(12).text_color(color).child(value));
     // A chip like the other status blocks of the top bar (fx, kdesk), at the start of its block, after fx.
-    return h_flex().size_full().items_center().justify_start().child(h_flex().h(22).px(9).gap(12).items_center().border_1().border_color(t.border).bg(t.foreground + "08")
+    return h_flex().size_full().items_center().justify_start().child(h_flex().h(22).px(9).gap(12).items_center().rounded(7).border_1().border_color(t.border).bg(t.foreground + "08")
       .child(part("RAM", ram, ramColor))
       .child(part("CPU", `${Math.round(this.cpu)}%`, cpuColor)));
   }

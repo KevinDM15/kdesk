@@ -33,10 +33,10 @@ export function ghButton(self, t, stop, idle, hov) {
   if (!label) return null;
   const accounts = self.gh.map(a => ({ ...a, args: switchArgs(a) }));
   // Drawn like a GitHub button (its dark "btn" colors, rounded, the mark, a caret), inside the bar's usual cell.
-  return h_flex().id("gh-account").h_full().px(8).flex_none().items_center().border_l(1).border_color(t.border).bg(idle)
+  return h_flex().id("gh-account").h_full().flex_none().items_center()
     .on_mouse_down("left", stop)
     .on_click(() => openOverlay({ mod: "omarchy-gh-account", kind: "popup", at: "pointer", width: 250, height: PAD + accounts.length * ROW, props: { accounts } }))
-    .child(h_flex().id("gh-pill").h(24).px(8).gap(6).items_center().rounded(6).border_1().border_color(GH.border).bg(GH.bg)
+    .child(h_flex().id("gh-pill").h_full().px(10).gap(6).items_center().rounded(7).border_1().border_color(GH.border).bg(GH.bg)
       .text_size(12).font_semibold().text_color(GH.text).cursor_pointer().hover(s => s.bg(GH.hover).border_color(GH.hoverBorder))
       .child(svg("mods/omarchy-tabs/icons/github.svg").size(15).flex_none())
       .child(div().max_w(140).truncate().child(label))
