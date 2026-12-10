@@ -122,14 +122,15 @@ else:
 
 
 def patch(rel, marker, steps, label):
-    """steps: list of (old, new). Applied in order; every `old` must be found exactly once."""
+    """steps: list of (old, new). Applied in order; every `old` must be found exactly once.
+    marker: text whose presence means applied; a tuple when a later patch replaces this one's result."""
     path = os.path.join(MODS, rel)
     if not os.path.exists(path):
         results.append((label, "MISSING FILE " + rel)); return
     if path in conflicts:
         results.append((label, "waiting on the hand merge above")); return
     text = open(path).read()
-    if marker in text:
+    if any(m in text for m in ((marker,) if isinstance(marker, str) else marker)):
         results.append((label, "already applied")); return
     for old, new in steps:
         if text.count(old) != 1:
@@ -483,17 +484,35 @@ patch("omarchy-pane/main.js", "p.name || own ||", [
 ], "pane: headers show the pane's own name")
 
 # 22) Tab bar: an HTTP button after the panel buttons, to the space's HTTP tab (httpbutton.js, a new file).
-patch("omarchy-tabs/main.js", 'from "./httpbutton.js"', [
+patch("omarchy-tabs/main.js", ('from "./httpbutton.js"', 'from "./more.js"'), [
     ('import { jump } from "./jump.js";', 'import { jump } from "./jump.js";\nimport { httpButton } from "./httpbutton.js";'),
     ('      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg"))));',
      '      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))\n      .child(httpButton(t, stop, idle, hov, sel)));'),
 ], "tabs: HTTP button")
 
 # 23) Tab bar: a DB button after HTTP, to the space's database tab (dbButton in httpbutton.js).
-patch("omarchy-tabs/main.js", "dbButton", [
+patch("omarchy-tabs/main.js", ("dbButton", 'from "./more.js"'), [
     ('import { httpButton } from "./httpbutton.js";', 'import { httpButton, dbButton } from "./httpbutton.js";'),
     ('      .child(httpButton(t, stop, idle, hov, sel)));', '      .child(httpButton(t, stop, idle, hov, sel))\n      .child(dbButton(t, stop, idle, hov, sel)));'),
 ], "tabs: DB button")
+
+# 23b) Tab bar: only Files, Changes and Notes stay as buttons (with the GitHub account); Graph, PRs, Ports, Docker, HTTP
+# and DB go in a "More" list (more.js, morebutton.js, and the omarchy-tabs-more popup: new files).
+patch("omarchy-tabs/main.js", 'from "./more.js"', [
+    ('import { httpButton, dbButton } from "./httpbutton.js";\n',
+     'import { moreItems } from "./more.js";\nimport { moreButton } from "./morebutton.js";\n'),
+    ('''      .when(enabled.includes("graph"), el => el.child(panelButton("graph", "Graph", "mods/omarchy-tabs/icons/graph.svg")))
+      .when(enabled.includes("prs"), el => el.child(panelButton("prs", "PRs", "mods/omarchy-tabs/icons/prs.svg")))
+      .when(enabled.includes("ports"), el => el.child(panelButton("ports", "Ports", "mods/omarchy-tabs/icons/ports.svg")))
+      .when(enabled.includes("docker"), el => el.child(panelButton("docker", "Docker", "mods/omarchy-tabs/icons/docker.svg")))
+      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))
+      .child(httpButton(t, stop, idle, hov, sel))
+      .child(dbButton(t, stop, idle, hov, sel)));''',
+     '''      .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))
+      // Graph, PRs, Ports, Docker, HTTP and DB: in the "More" list (more.js), to keep the bar short.
+      .children([moreButton(moreItems({ enabled, shownPanel: panel && !panel.hidden ? body?.active ?? null : null, space, panes: allPanes }),
+        t, stop, idle, hov, sel)].filter(Boolean)));'''),
+], "tabs: More list (Graph, PRs, Ports, Docker, HTTP, DB)")
 
 # 24) Top bar: a long branch (or folder) is cut with … instead of pushing the status chips off the bar; the whole
 #     name shows in a tooltip on hover.

@@ -55,8 +55,8 @@ export default class Db extends View {
     this.inputs.password.set_masked(true);
     // As deep as the editor's own Enter binding (its "Input" context inside our box), so ours wins; the box alone as a fallback.
     cx.bind_keys(["OmarchyDbSql > Input", "OmarchyDbSql"].flatMap(context => [
-      { keystroke: "secondary-enter", action: "omarchy-db.run", context },
-      { keystroke: "secondary-s", action: "omarchy-db.save", context },
+      { keystroke: "cmd-enter", action: "omarchy-db.run", context },
+      { keystroke: "cmd-s", action: "omarchy-db.save", context },
     ]));
     // Its pane header says DB, not the folder name; the pane shows up a moment after this starts.
     cx.spawn(async cx => {
@@ -879,6 +879,14 @@ export default class Db extends View {
           .key_context("OmarchyDbSql")
           .on_action("omarchy-db.run", (_e, cx) => this.runSql(this.editorSql(), cx))
           .on_action("omarchy-db.save", (_e, cx) => this.saveScript(cx))
+          // Fallback when the bindings above are gone: reloading keys.json rebuilds the keymap without them. Only
+          // reached when no binding took the chord, so it never runs twice.
+          .on_key_down((e, cx) => {
+            if (e.keystroke === "cmd-enter") this.runSql(this.editorSql(), cx);
+            else if (e.keystroke === "cmd-s") this.saveScript(cx);
+            else return;
+            cx.stop_propagation();
+          })
           .child(Editor.new(this.sql).size_full())
           .when(Boolean(c && this.scriptsOpen), el => el.child(this.scriptsMenu(t))))
         // Drag this line to give the editor or the results more room.

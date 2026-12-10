@@ -8,7 +8,8 @@ import { renderPaneHeader } from "./pane.js";
 import { spaces, panes, terminals, props, run, openOverlay, theme, shared, setShared, layout, exec, readTextFile, home, appHome, nextCommand, notify, settings } from "herdr";
 import { resumeCommand, argvOf } from "./reopen.js";
 import { jump } from "./jump.js";
-import { httpButton, dbButton } from "./httpbutton.js";
+import { moreItems } from "./more.js";
+import { moreButton } from "./morebutton.js";
 import { initGh, ghButton } from "./ghbutton.js";
 
 // The last closed tabs (newest last), kept across restarts for ctrl-alt-shift-t.
@@ -266,12 +267,9 @@ export default class Tabs extends View {
       .children([ghButton(this, t, stop, idle, hov)].filter(Boolean))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/omarchy-tabs/icons/files.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/omarchy-tabs/icons/changes.svg")))
-      .when(enabled.includes("graph"), el => el.child(panelButton("graph", "Graph", "mods/omarchy-tabs/icons/graph.svg")))
-      .when(enabled.includes("prs"), el => el.child(panelButton("prs", "PRs", "mods/omarchy-tabs/icons/prs.svg")))
-      .when(enabled.includes("ports"), el => el.child(panelButton("ports", "Ports", "mods/omarchy-tabs/icons/ports.svg")))
-      .when(enabled.includes("docker"), el => el.child(panelButton("docker", "Docker", "mods/omarchy-tabs/icons/docker.svg")))
       .when(enabled.includes("notes"), el => el.child(panelButton("notes", "Notes", "mods/omarchy-tabs/icons/notes.svg")))
-      .child(httpButton(t, stop, idle, hov, sel))
-      .child(dbButton(t, stop, idle, hov, sel)));
+      // Graph, PRs, Ports, Docker, HTTP and DB: in the "More" list (more.js), to keep the bar short.
+      .children([moreButton(moreItems({ enabled, shownPanel: panel && !panel.hidden ? body?.active ?? null : null, space, panes: allPanes }),
+        t, stop, idle, hov, sel)].filter(Boolean)));
   }
 }
