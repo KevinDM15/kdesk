@@ -452,7 +452,9 @@ export default class Db extends View {
       try {
         const r = await exec("mkdir", ["-p", dir]);
         if (r.code !== 0) throw new Error(r.stderr.trim() || "could not make the scripts folder");
-        await writeTextFile(`${dir}/${file}`, text, null);
+        // writeTextFile only replaces a file whose current text it is given (null = a new file).
+        const path = `${dir}/${file}`;
+        await writeTextFile(path, text, await readTextFile(path));
         this.script = { name: file, text };
         if (!this.scripts.includes(file)) this.scripts.unshift(file);
         this.applyNote = `Saved ${file}`;
