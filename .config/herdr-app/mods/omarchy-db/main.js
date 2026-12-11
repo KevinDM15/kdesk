@@ -819,6 +819,7 @@ export default class Db extends View {
           .child(h_flex().id("save-changes").h(26).px(12).items_center().cursor_pointer().bg(c?.production ? DANGER : "#fca130")
             .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg((c?.production ? DANGER : "#fca130") + "cc"))
             .on_click((_e, cx) => this.startReview(cx)).child(`Save changes (${count})`))))
+      .when(r.columns.length > 0, el => el.child(tool("copy-json", "Copy JSON", cx => this.exportTo("json", "copy", cx))))
       .when(r.columns.length > 0, el => el.child(tool("export", this.exporting ? "Export ▴" : "Export ▾", cx => { this.exporting = !this.exporting; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation())));
     const exportMenu = v_flex().id("export-menu").absolute().top(36).right(12).w(230).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).py(4).bg(t.chrome).border_1().border_color(t.border)
       .children(Object.entries(FORMATS).map(([f, label]) => h_flex().id(`x-${f}`).h(28).px(10).gap(6).items_center()
