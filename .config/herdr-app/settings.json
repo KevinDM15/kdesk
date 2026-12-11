@@ -2,8 +2,8 @@
   "zoom": 1,
   "sounds": {
     "enabled": true,
-    "done": "sounds/chip-done.mp3",
-    "blocked": "sounds/chip-blocked.mp3"
+    "done": "sounds/soft-done.mp3",
+    "blocked": "sounds/soft-blocked.mp3"
   },
   "font_ligatures": false,
   "minimum_contrast": 1,

@@ -6,7 +6,8 @@
 // (a dot shows while an applied update hasn't been followed by a Restore).
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, shared, setShared, updates, layout, settings, exec, appHome, notify, checking } from "herdr";
+import { theme, run, shared, setShared, updates, layout, settings, exec, appHome, notify, checking, agents } from "herdr";
+import { voiceChanges } from "./voice.js";
 import { restoreSummary, needsRestore } from "./restore.js";
 
 const ROW = 34, COLUMN = 152;        // height of the layout block "sidebar-tools" in each shape
@@ -64,7 +65,20 @@ export default class Toolbar extends View {
       .when(dot, el => el.child(div().size(6).rounded(6).bg(t.accent).absolute().top(2).right(4)));
   }
 
+  // Speaks when an agent finishes or needs the person (after Herdr's chime), one phrase at a time.
+  // Muted with the sounds (Settings > Alerts). render() runs whenever agents() changes.
+  speak() {
+    if (checking()) return;
+    const { next, speak } = voiceChanges(this.voiceSeen ?? null, agents());
+    this.voiceSeen = next;
+    if (settings().sounds?.enabled === false) return;
+    for (const text of speak)
+      this.voice = (this.voice ?? Promise.resolve()).then(() =>
+        exec("sh", ["-c", 'sleep 0.5; say -v Paulina -r 185 "$1"', "sh", text], { timeout: 20000 }).catch(() => null));
+  }
+
   render() {
+    this.speak();
     const t = theme();
     const stacked = this.width > 0 && this.width < NARROW;
     return (stacked ? v_flex() : h_flex()).id("toolbar").size_full().bg(t.chrome).px(6).gap(2).items_center()
