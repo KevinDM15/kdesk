@@ -18,9 +18,21 @@ const DANGER = "#f93e3e";
 const COLORS = ENGINE_COLORS;
 // A connection's mark: its engine's icon, in the connection's own color.
 const connIcon = (c, size = 14) => svg(`mods/omarchy-db/icons/${c.engine}.svg`).size(size).flex_none().text_color(colorOf(c));
-const ROW = 26, COL = 170;
-const CONN_ROW = 31, CONN_BOX = 7 * CONN_ROW;
-const EDITOR_MIN = 80, RESULTS_MIN = 120;     // px the SQL editor and the results always keep   // a connection row (30 + its divider); the list box shows 7, then scrolls
+// A connection's mark: its engine icon on a tile of its color.
+const connTile = (c, size = 28) => div().size(size).flex_none().rounded(Math.round(size * 0.28)).flex().items_center().justify_center()
+  .bg(colorOf(c)).child(svg(`mods/omarchy-db/icons/${c.engine}.svg`).size(Math.round(size * 0.55)).text_color("#ffffff"));
+// A key hint, like ⌘↵.
+const kbd = (text, color) => div().px(5).h(16).flex().flex_none().items_center().rounded(4).text_size(10).text_color(color).bg("#00000022").child(text);
+// A small round mark (production, unsaved).
+const dot = color => div().size(7).flex_none().rounded(4).bg(color);
+// Where a connection points, for its second line.
+const connWhere = c => (c.engine === "sqlite" ? (c.file ?? "").split("/").pop() || "SQLite file"
+  : `${c.host || "localhost"}${c.database ? ` / ${c.database}` : ""}`) + (c.ssh ? ", via ssh" : "");
+const PROD_TEXT = "#f7a1b0";
+const ROW = 30, COL = 170;
+const CONN_HEAD = 58, CONN_ROW = 46, CONN_BOX = 6 * CONN_ROW;
+const EDITOR_MIN = 80, RESULTS_MIN = 120, CHROME_H = 150;   // CHROME_H: header, script bar, split and padding around the cards
+     // px the SQL editor and the results always keep   // a connection row (30 + its divider); the list box shows 7, then scrolls
 const FIELDS = ["name", "host", "port", "user", "password", "database", "file", "ssh"];
 
 export default class Db extends View {
@@ -358,7 +370,7 @@ export default class Db extends View {
     const icon = m.icon ?? { ok: "✓", error: "✕", confirm: "!", busy: "…" }[m.tone];
     const main = m.actions.find(a => a.kind === "primary" || a.kind === "danger") ?? m.actions[0];
     const cancel = m.actions.find(a => a.kind === "plain") ?? (m.actions.length === 1 ? m.actions[0] : null);
-    const btn = (a, i) => h_flex().id(`modal-a${i}`).h(30).px(14).items_center().cursor_pointer().text_size(12).font_semibold().border_1()
+    const btn = (a, i) => h_flex().id(`modal-a${i}`).h(30).px(14).items_center().rounded(8).cursor_pointer().text_size(12).font_semibold().border_1()
       .border_color(a.kind === "danger" || a.kind === "dangerLine" ? DANGER : a.kind === "primary" ? color : t.border)
       .bg(a.kind === "danger" ? DANGER : a.kind === "primary" ? color + "26" : t.foreground + "00")
       .text_color(a.kind === "danger" ? t.background : a.kind === "dangerLine" ? DANGER : t.foreground).hover(s => s.bg(t.foreground + "18"))
@@ -373,14 +385,14 @@ export default class Db extends View {
       })
       // A click outside the card is Cancel (or closes a message that has only OK).
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); (cancel ?? { run: cx => this.closeModal(cx) }).run(cx); })
-      .child(v_flex().id("modal-card").w(440).max_w(560).p(18).gap(12).bg(t.popover).border_1().border_color(color).rounded(8)
+      .child(v_flex().id("modal-card").w(440).max_w(560).p(18).gap(12).bg(t.popover).border_1().border_color(color).rounded(12).shadow_lg()
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(h_flex().gap(10).items_center()
           .child(div().size(26).flex_none().rounded(13).flex().items_center().justify_center().bg(color + "26").text_color(color)
             .text_size(14).font_semibold().child(icon))
           .child(div().flex_1().min_w(0).text_size(15).font_semibold().text_color(t.foreground).child(m.title)))
         .when(Boolean(m.body), el => el.child(div().id("modal-body").max_h(220).overflow_y_scrollbar().text_size(12).text_color(t.muted).child(m.body)))
-        .when(Boolean(m.input), el => el.child(h_flex().h(32).items_center().border_1().border_color(color).bg(t.background)
+        .when(Boolean(m.input), el => el.child(h_flex().h(32).items_center().rounded(8).border_1().border_color(color).bg(t.background)
           .child(Input.new(this.modalInput).flex_1().min_w(0).h_full().px(8).items_center().text_size(13))
           .child(div().pr(8).text_size(12).text_color(t.dim).child(".sql"))))
         .when(Boolean(m.note), el => el.child(div().text_size(12).text_color(DANGER).child(m.note)))
@@ -490,11 +502,11 @@ export default class Db extends View {
   connMenuView(t) {
     const list = this.conns(), i = list.findIndex(x => x.id === this.connMenuId);
     if (i < 0) return null;
-    const c = list[i], top = 40 + (i + 1) * CONN_ROW - (this.connScroll.offset()?.y ?? 0);
-    const item = (id, label, color, run) => h_flex().id(id).h(28).px(12).items_center().cursor_pointer().text_size(12)
-      .text_color(color ?? t.foreground).hover(s => s.bg(t.foreground + "14"))
+    const c = list[i], top = CONN_HEAD + (i + 1) * CONN_ROW - (this.connScroll.offset()?.y ?? 0);
+    const item = (id, label, color, run) => h_flex().id(id).h(28).px(10).items_center().rounded(6).cursor_pointer().text_size(12)
+      .text_color(color ?? t.foreground).hover(s => s.bg(color ? color + "1a" : t.foreground + "14"))
       .on_click((_e, cx) => { this.connMenuId = null; run(cx); }).child(label);
-    return v_flex().id("conn-menu").absolute().top(Math.max(44, top)).right(6).w(150).py(4).bg(t.popover).border_1().border_color(t.border)
+    return v_flex().id("conn-menu").absolute().top(Math.max(CONN_HEAD + 4, top)).right(10).w(150).p(4).bg(t.popover).rounded(10).border_1().border_color(t.foreground + "1a").shadow_lg()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(item("cm-edit", "Edit", null, cx => { if (this.sel !== c.id) this.choose(c.id, cx); this.openForm(c, cx); }))
       .child(item("cm-clone", "Clone", null, cx => this.cloneConnection(c, cx)))
@@ -549,27 +561,33 @@ export default class Db extends View {
   // ---- view ----
 
   button(id, label, t, onClick, primary, danger) {
-    return div().id(id).h(28).px(12).flex().flex_none().items_center().text_size(12).cursor_pointer().border_1()
-      .border_color(danger ? DANGER : primary ? t.accent : t.border).bg(danger ? DANGER + "1a" : primary ? t.accent + "22" : t.foreground + "00")
-      .text_color(danger ? DANGER : t.foreground).hover(s => s.bg(t.foreground + "14")).on_click((_e, cx) => onClick(cx)).child(label);
+    const solid = primary && !danger;
+    return div().id(id).h(30).px(14).flex().flex_none().items_center().rounded(8).text_size(12).font_semibold().cursor_pointer().border_1()
+      .border_color(danger ? DANGER + "80" : solid ? t.accent : t.foreground + "1f")
+      .bg(danger ? DANGER + "1a" : solid ? t.accent : t.foreground + "08")
+      .text_color(danger ? DANGER : solid ? t.background : t.foreground)
+      .hover(s => s.bg(danger ? DANGER + "2e" : solid ? t.accent + "d9" : t.foreground + "14"))
+      .on_click((_e, cx) => onClick(cx)).child(label);
   }
 
   // Which file the editor holds (● when it has unsaved changes), and the connection's saved scripts.
   fileBar(t) {
     const dirty = this.dirty() && this.sql.value().trim() !== "";
-    const tool = (id, label, onClick) => div().id(id).h(22).px(8).flex().items_center().text_size(11).cursor_pointer().text_color(t.muted)
+    const tool = (id, label, onClick) => h_flex().id(id).h(26).px(9).gap(6).items_center().rounded(7).text_size(11).cursor_pointer().text_color(t.muted)
       .hover(s => s.bg(t.foreground + "12").text_color(t.foreground)).on_click((_e, cx) => onClick(cx)).child(label);
-    const bar = h_flex().h(30).flex_none().px(12).gap(6).items_center().border_b(1).border_color(t.border).bg(t.chrome)
-      .child(div().text_size(11).text_color(t.dim).child("▤"))
-      .child(div().id("script-name").max_w(320).truncate().text_size(12).cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .text_color(this.script.name ? t.foreground : t.dim).hover(s => s.text_color(t.accent))
+    const bar = h_flex().h(38).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().id("script-name").h(26).max_w(360).px(10).gap(7).items_center().rounded(7).cursor_pointer()
+        .bg(this.scriptsOpen ? t.foreground + "14" : t.foreground + "0a").border_1().border_color(t.foreground + "14")
+        .hover(s => s.bg(t.foreground + "14")).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { this.scriptsOpen = !this.scriptsOpen; cx.notify(); })
-        .child(this.script.name ?? "Untitled query"))
-      .when(dirty, el => el.child(div().text_size(10).text_color("#fca130").child("● not saved")))
+        .child(svg("mods/omarchy-chrome/file-text.svg").size(12).flex_none().text_color(this.script.name ? t.accent : t.dim))
+        .child(div().min_w(0).truncate().text_size(12).text_color(this.script.name ? t.foreground : t.dim).child(this.script.name ?? "Untitled query"))
+        .child(svg("mods/omarchy-chrome/chevron-down.svg").size(10).flex_none().text_color(t.dim)))
+      .when(dirty, el => el.child(dot("#ff9e64")).child(div().text_size(11).text_color("#ff9e64").child("unsaved")))
       .child(div().flex_1())
-      .child(tool("scripts", `Scripts (${this.scripts.length}) ${this.scriptsOpen ? "▴" : "▾"}`, cx => { this.scriptsOpen = !this.scriptsOpen; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
+      .child(tool("scripts", `Scripts (${this.scripts.length})`, cx => { this.scriptsOpen = !this.scriptsOpen; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
       .child(tool("script-new", "New", cx => this.newScript(cx)))
-      .child(tool("script-save", "Save", cx => this.saveScript(cx)))
+      .child(tool("script-save", "Save", cx => this.saveScript(cx)).child(div().text_size(10).text_color(t.dim).child("⌘S")))
       .child(tool("script-saveas", "Save as…", cx => this.saveScript(cx, true)));
     return bar;
   }
@@ -577,20 +595,21 @@ export default class Db extends View {
   // The saved scripts, over the top of the editor (its last child, so the editor does not cover it).
   scriptsMenu(t) {
     // A scroll area wraps its element, so the absolute box is a plain div around it.
-    return div().id("scripts-menu-box").absolute().top(0).left(12).w(340).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(v_flex().id("scripts-menu").w_full().max_h(260).overflow_y_scrollbar().py(4)
-      .bg(t.popover).border_1().border_color(t.border)
+    return div().id("scripts-menu-box").absolute().top(2).left(8).w(340).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(v_flex().id("scripts-menu").w_full().max_h(280).overflow_y_scrollbar().p(5).gap(1)
+      .bg(t.popover).rounded(10).border_1().border_color(t.foreground + "1a").shadow_lg()
       .when(!this.scripts.length, el => el.child(div().p(10).text_size(12).text_color(t.dim).child("No saved scripts for this connection yet. Write a query and Save (Cmd+S).")))
-      .children(this.scripts.map((name, i) => h_flex().id(`sc-${i}`).h(28).px(10).gap(6).items_center().cursor_pointer()
-        .bg(name === this.script.name ? t.accent + "1a" : t.foreground + "00").hover(s => s.bg(t.foreground + "12"))
+      .children(this.scripts.map((name, i) => h_flex().id(`sc-${i}`).h(30).px(8).gap(8).items_center().rounded(7).cursor_pointer()
+        .bg(name === this.script.name ? t.accent + "1f" : t.foreground + "00").hover(s => s.bg(t.foreground + "12"))
         .on_click((_e, cx) => this.openScript(name, cx))
+        .child(svg("mods/omarchy-chrome/file-text.svg").size(12).flex_none().text_color(name === this.script.name ? t.accent : t.dim))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(name))
-        .child(div().id(`sc-del-${i}`).px(6).text_size(11).text_color(t.dim).hover(s => s.text_color(DANGER))
+        .child(div().id(`sc-del-${i}`).px(6).rounded(5).text_size(11).text_color(t.dim).hover(s => s.text_color(DANGER).bg(DANGER + "1a"))
           .on_click((_e, cx) => { cx.stop_propagation(); this.deleteScript(name, cx); }).child("✕")))));
   }
 
   // A height saved in a taller panel would push the results out of sight: the results keep their minimum.
   editorFits() {
-    return this.mainHeight ? Math.max(EDITOR_MIN, Math.min(this.editorHeight, this.mainHeight - RESULTS_MIN - 80)) : this.editorHeight;
+    return this.mainHeight ? Math.max(EDITOR_MIN, Math.min(this.editorHeight, this.mainHeight - RESULTS_MIN - CHROME_H)) : this.editorHeight;
   }
 
   // While the line under the editor is held: the editor follows the pointer, both sides keeping their minimum.
@@ -598,7 +617,7 @@ export default class Db extends View {
     if (!this.split) return;
     if (e.pressed_button !== "left") return this.endSplit(cx);   // released outside the window
     const zoom = Number(settings()?.zoom) || 1;
-    const max = Math.max(EDITOR_MIN, (this.mainHeight || 600) - RESULTS_MIN - 80);
+    const max = Math.max(EDITOR_MIN, (this.mainHeight || 600) - RESULTS_MIN - CHROME_H);
     const h = Math.round(Math.min(max, Math.max(EDITOR_MIN, this.split.h + (e.position.y - this.split.y) / zoom)));
     if (h !== this.editorHeight) { this.editorHeight = h; cx.notify(); }
   }
@@ -613,33 +632,46 @@ export default class Db extends View {
   sidebar(t) {
     const list = this.conns();
     const menu = this.connMenuView(t);
-    return v_flex().relative().w(260).flex_none().h_full().border_r(1).border_color(t.border).bg(t.chrome)
-      .child(h_flex().h(40).px(12).gap(8).items_center().border_b(1).border_color(t.border)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child("DB"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(`space: ${this.space?.name ?? "?"}`)))
-      // A box as tall as the list (CONN_BOX at most) holding the scroll area: the scroll needs a definite height. Rows
-      // keep their height (flex_none), with a divider under each, like a table; past the box it scrolls with a bar.
-      .child(div().relative().flex_none().h(list.length ? Math.min(list.length * CONN_ROW, CONN_BOX) : 44).child(v_flex().id("conn-list").size_full().overflow_y_scroll().track_scroll(this.connScroll)
-        .children(list.map(c => v_flex().id(`conn-row-${c.id}`).flex_none().h(CONN_ROW).child(h_flex().id(`conn-${c.id}`).flex_none().h(CONN_ROW - 1).pl(10).pr(list.length * CONN_ROW > CONN_BOX ? 18 : 10).gap(8).items_center().cursor_pointer()
-          .border_l(2).border_color(c.id === this.sel ? t.accent : t.foreground + "00")
-          .bg(c.id === this.sel ? t.foreground + "12" : t.foreground + "00").hover(s => s.bg(t.foreground + "0c"))
-          .on_click((_e, cx) => this.choose(c.id, cx))
-          .child(connIcon(c))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.id === this.sel ? t.foreground : t.muted).child(c.name))
-          .when(Boolean(c.production), el => el.child(div().px(4).text_size(9).text_color(DANGER).border_1().border_color(DANGER).child("PROD")))
-          .when(Boolean(c.ssh), el => el.child(div().text_size(10).text_color(t.dim).child("ssh")))
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); })
-          .child(div().id(`conn-more-${c.id}`).w(20).h(20).flex_none().flex().items_center().justify_center().text_size(13).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-            .bg(this.connMenuId === c.id ? t.foreground + "18" : t.foreground + "00")
-            .text_color(t.dim).hover(s => s.bg(t.foreground + "18").text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); }).child("⋯")))
-          .child(div().flex_none().h(1).w_full().bg(t.border + "aa"))))
-        .when(!list.length, el => el.child(div().p(12).text_size(12).text_color(t.dim).child("No connections in this space yet."))))
+    const scrolls = list.length * CONN_ROW > CONN_BOX;
+    return v_flex().relative().w(270).flex_none().h_full().border_r(1).border_color(t.border).bg(t.chrome)
+      .child(h_flex().h(CONN_HEAD).flex_none().px(14).gap(10).items_center()
+        .child(div().size(28).flex_none().rounded(8).flex().items_center().justify_center().bg(t.accent + "22").border_1().border_color(t.accent + "44")
+          .child(svg("mods/omarchy-tabs/icons/db.svg").size(14).text_color(t.accent)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(13).font_semibold().text_color(t.foreground).child("Databases"))
+          .child(div().truncate().text_size(10).text_color(t.dim).child(`space: ${this.space?.name ?? "?"}`)))
+        .child(div().id("conn-new").size(28).flex_none().rounded(8).flex().items_center().justify_center().cursor_pointer().tooltip("New connection")
+          .bg(t.foreground + "0a").border_1().border_color(t.foreground + "1f").text_color(t.muted)
+          .hover(s => s.bg(t.foreground + "18").text_color(t.foreground)).on_click((_e, cx) => this.openForm(null, cx))
+          .child(svg("mods/omarchy-chrome/plus.svg").size(14))))
+      // A box as tall as the list (CONN_BOX at most) holding the scroll area: the scroll needs a definite height.
+      // Each row keeps its height (flex_none); past the box it scrolls with a bar.
+      .child(div().relative().flex_none().h(list.length ? Math.min(list.length * CONN_ROW, CONN_BOX) : 72).px(8).child(v_flex().id("conn-list").size_full().overflow_y_scroll().track_scroll(this.connScroll)
+        .children(list.map(c => {
+          const on = c.id === this.sel;
+          return div().id(`conn-row-${c.id}`).flex_none().h(CONN_ROW).pb(2).child(h_flex().id(`conn-${c.id}`).size_full().pl(8).pr(scrolls ? 16 : 6).gap(10).items_center().cursor_pointer()
+            .rounded(9).border_1().border_color(on ? t.accent + "3d" : t.foreground + "00")
+            .bg(on ? t.accent + "1c" : t.foreground + "00").hover(s => s.bg(on ? t.accent + "24" : t.foreground + "0c"))
+            .on_click((_e, cx) => this.choose(c.id, cx))
+            .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); })
+            .child(connTile(c))
+            .child(v_flex().flex_1().min_w(0)
+              .child(div().truncate().text_size(12).font_semibold().text_color(c.production ? PROD_TEXT : on ? t.foreground : t.muted).child(c.name))
+              .child(div().truncate().text_size(10).text_color(t.dim).child(connWhere(c))))
+            .when(Boolean(c.production), el => el.child(dot(DANGER).tooltip("Production: read-only")))
+            .child(div().id(`conn-more-${c.id}`).size(22).flex_none().rounded(6).flex().items_center().justify_center().text_size(13).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .bg(this.connMenuId === c.id ? t.foreground + "18" : t.foreground + "00")
+              .text_color(t.dim).hover(s => s.bg(t.foreground + "18").text_color(t.foreground))
+              .on_click((_e, cx) => { cx.stop_propagation(); this.connMenu(c, cx); }).child("⋯")));
+        }))
+        .when(!list.length, el => el.child(v_flex().p(8).gap(4)
+          .child(div().text_size(12).text_color(t.muted).child("No connections in this space yet."))
+          .child(div().id("conn-new-empty").text_size(12).text_color(t.accent).cursor_pointer().hover(s => s.text_color(t.foreground))
+            .on_click((_e, cx) => this.openForm(null, cx)).child("Add one"))))
+        )
         // A scrollbar always shown at the side, like a browser's, once the list is longer than its box.
-        .when(list.length * CONN_ROW > CONN_BOX, el => el.child(Scrollbar.vertical("conn-list").mode("always").absolute().inset_0())))
-      .child(div().id("conn-new").h(30).px(12).flex().items_center().border_t(1).border_b(1).border_color(t.border).text_size(12).text_color(t.accent)
-        .cursor_pointer().hover(s => s.bg(t.foreground + "10")).on_click((_e, cx) => this.openForm(null, cx)).child("+ New connection"))
-      .when(Boolean(this.sel), el => el.child(this.tablesView(t)))
+        .when(scrolls, el => el.child(Scrollbar.vertical("conn-list").mode("always").absolute().inset_0())))
+      .when(Boolean(this.sel), el => el.child(div().mx(14).mt(8).h(1).flex_none().bg(t.border)).child(this.tablesView(t)))
       .when(Boolean(menu), el => el.child(menu));
   }
 
@@ -649,17 +681,20 @@ export default class Db extends View {
     const shown = this.tables.map((r, i) => i).filter(i => !q || `${this.tables[i][0]}.${this.tables[i][1]}`.toLowerCase().includes(q));
     const label = ([schema, name]) => (schema && this.multiSchema ? `${schema}.${name}` : name);
     return v_flex().flex_1().min_h(0)
-      .child(h_flex().px(12).pt(8).pb(4).gap(6).items_center()
-        .child(div().text_size(10).text_color(t.dim).child(q ? `Tables (${shown.length} of ${this.tables.length})` : `Tables (${this.tables.length})`)))
-      .when(this.tables.length > 8, el => el.child(div().px(10).pb(6)
-        .child(Input.new(this.tableFilter).h(26).px(8).items_center().border_1().border_color(t.border).bg(t.background).text_size(12))))
+      .child(h_flex().px(14).pt(12).pb(8).gap(6).items_center()
+        .child(div().flex_1().text_size(11).font_semibold().text_color(t.muted).child("Tables"))
+        .child(div().text_size(11).text_color(t.dim).child(q ? `${shown.length} of ${this.tables.length}` : String(this.tables.length))))
+      .when(this.tables.length > 8, el => el.child(h_flex().mx(10).mb(8).h(30).px(10).gap(8).items_center().rounded(8)
+        .border_1().border_color(t.foreground + "1f").bg(t.background)
+        .child(svg("mods/omarchy-chrome/search.svg").size(12).flex_none().text_color(t.dim))
+        .child(Input.new(this.tableFilter).flex_1().min_w(0).h_full().items_center().text_size(12))))
       .child(div().id("tables-box").flex_1().min_h(0)
         .on_size_change((size, cx) => { const h = Math.max(40, Math.floor(size.height / (Number(settings()?.zoom) || 1))); if (Math.abs(h - this.tablesHeight) > 2) { this.tablesHeight = h; cx.notify(); } })
         .child(uniform_list("tables", shown.length, i => String(shown[i]), range => {
           const out = [];
           for (let k = range.start; k < range.end; k++) {
-            out.push(h_flex().h(24).px(12).gap(6).items_center().hover(s => s.bg(t.foreground + "0c"))
-              .child(div().text_size(10).text_color(t.dim).child("▦"))
+            out.push(h_flex().h(26).mx(6).px(8).gap(8).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.foreground + "0e"))
+              .child(div().text_size(11).text_color(t.dim).child("▦"))
               .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(label(this.tables[shown[k]]))));
           }
           return out;
@@ -677,12 +712,12 @@ export default class Db extends View {
     // In a row, fields share its width; alone, a field takes the full width (and never grows downwards).
     const field = (k, label, inRow = false) => v_flex().gap(4).when(inRow, el => el.flex_1().min_w(0)).when(!inRow, el => el.w_full())
       .child(div().text_size(11).text_color(t.dim).child(label))
-      .child(Input.new(this.inputs[k]).h(30).px(8).items_center().border_1().border_color(t.border).bg(t.chrome).text_size(12));
-    const engines = h_flex().gap(4).children(Object.entries(ENGINES).map(([key, e]) => div().id(`eng-${key}`).px(10).py(5).text_size(12)
+      .child(Input.new(this.inputs[k]).h(32).px(10).items_center().rounded(8).border_1().border_color(t.foreground + "1f").bg(t.chrome).text_size(12));
+    const engines = h_flex().gap(6).flex_wrap().children(Object.entries(ENGINES).map(([key, e]) => h_flex().id(`eng-${key}`).h(32).px(10).gap(8).items_center().rounded(8).text_size(12)
       .cursor_pointer().border_1().border_color(f.engine === key ? COLORS[key] : t.border).bg(f.engine === key ? COLORS[key] + "22" : t.foreground + "00")
       .text_color(f.engine === key ? t.foreground : t.muted).hover(s => s.text_color(t.foreground))
       .on_click((_e, cx) => { if (!this.inputs.port.value().trim() || Number(this.inputs.port.value()) === ENGINES[f.engine].port) this.inputs.port.set_value(String(e.port || "")); f.engine = key; cx.notify(); })
-      .child(e.label)));
+      .child(connTile({ engine: key }, 20)).child(e.label)));
     return v_flex().flex_1().min_w(0).h_full().p(18).gap(14).max_w(820)
       .child(div().text_size(15).font_semibold().text_color(t.foreground).child(f.id && this.conns().some(x => x.id === f.id) ? "Edit connection" : "New connection"))
       .child(div().text_size(12).text_color(t.dim).child(`Only this space (${this.space?.name}) sees it. The password goes to the Keychain, never to a file or the kdesk repository.`))
@@ -695,7 +730,7 @@ export default class Db extends View {
         .children(CONN_COLORS.map((col, i) => div().id(`col-${i}`).size(18).flex_none().rounded(9).cursor_pointer().bg(col)
           .border_2().border_color(f.color === col ? t.foreground : col).hover(s => s.border_color(t.foreground))
           .on_click((_e, cx) => { f.color = f.color === col ? null : col; cx.notify(); })))
-        .child(div().id("col-auto").px(8).h(20).flex().items_center().cursor_pointer().text_size(11).border_1()
+        .child(div().id("col-auto").px(8).h(22).flex().items_center().rounded(6).cursor_pointer().text_size(11).border_1()
           .border_color(f.color ? t.border : t.accent).text_color(f.color ? t.dim : t.foreground).hover(s => s.text_color(t.foreground))
           .on_click((_e, cx) => { f.color = null; cx.notify(); }).child("Engine")))
       .child(c.engine === "sqlite" ? field("file", "Database file (full path)")
@@ -704,7 +739,7 @@ export default class Db extends View {
           .child(h_flex().gap(10).child(field("user", "User", true)).child(field("password", f.hasPassword ? "Password (saved; type to change)" : "Password", true)))
           .child(h_flex().gap(10).child(field("database", c.engine === "oracle" ? "Service name" : "Database", true)).child(field("ssh", "SSH host (optional: tunnel through it)", true))))
       .child(h_flex().id("prod").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { f.production = !f.production; cx.notify(); })
-        .child(div().size(14).border_1().border_color(f.production ? DANGER : t.border).bg(f.production ? DANGER : t.foreground + "00"))
+        .child(div().size(16).rounded(4).border_1().border_color(f.production ? DANGER : t.foreground + "33").bg(f.production ? DANGER : t.foreground + "00"))
         .child(div().text_size(12).text_color(f.production ? DANGER : t.muted).child("Production: read-only. Nothing here can change its data; only DEV connections can")))
       .when(Boolean(f.note), el => el.child(div().text_size(12).text_color(/^Connected/.test(f.note) ? "#49cc90" : /…$/.test(f.note) ? t.dim : DANGER).child(f.note)))
       .child(h_flex().gap(8)
@@ -716,9 +751,9 @@ export default class Db extends View {
   }
 
   cell(v, t) {
-    if (v === null || v === undefined) return div().text_size(12).text_color(t.dim).child("NULL");
+    if (v === null || v === undefined) return div().text_size(11).italic().text_color(t.dim).child("NULL");
     const s = typeof v === "object" ? JSON.stringify(v) : String(v);
-    return div().text_size(12).text_color(typeof v === "number" ? "#61affe" : t.foreground).child(s.length > 200 ? `${s.slice(0, 200)}…` : s);
+    return div().text_size(12).text_color(typeof v === "number" ? "#7aa2f7" : t.foreground).child(s.length > 200 ? `${s.slice(0, 200)}…` : s);
   }
 
   // The rows to draw, as indexes into the result (new rows last, after its length).
@@ -738,24 +773,24 @@ export default class Db extends View {
   grid(t) {
     const r = this.result, order = this.order(), width = 50 + r.columns.length * COL, n = r.rows.length;
     const changed = "#fca130", added = "#49cc90";
-    const header = h_flex().h(ROW + 4).flex_none().w(width).bg(t.chrome).border_b(1).border_color(t.border)
+    const header = h_flex().h(ROW + 2).flex_none().w(width).bg(t.foreground + "08").border_b(1).border_color(t.border)
       .child(div().w(50).flex_none())
       .children(r.columns.map((name, i) => h_flex().id(`hd-${i}`).w(COL).flex_none().h_full().px(8).gap(4).items_center().border_l(1).border_color(t.border)
         .cursor_pointer().hover(s => s.bg(t.foreground + "0c"))
         .on_click((_e, cx) => { this.sort = this.sort?.col === i ? (this.sort.dir === 1 ? { col: i, dir: -1 } : null) : { col: i, dir: 1 }; cx.notify(); })
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(name))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.muted).child(name))
         .when(this.sort?.col === i, el => el.child(div().text_size(10).text_color(t.accent).child(this.sort.dir === 1 ? "▲" : "▼")))));
     const body = uniform_list("rows", order.length, i => String(order[i]), range => {
       const out = [];
       for (let i = range.start; i < range.end; i++) {
         const ri = order[i], isNew = ri >= n, deleted = this.pending.deletes.includes(ri), selected = this.selRow === ri;
-        const tint = deleted ? DANGER + "26" : isNew ? added + "1a" : selected ? t.accent + "1f" : i % 2 ? t.foreground + "05" : t.foreground + "00";
-        out.push(h_flex().h(ROW).w(width).items_center().border_b(1).border_color(t.border + "80").bg(tint)
+        const tint = deleted ? DANGER + "26" : isNew ? added + "1a" : selected ? t.accent + "1f" : i % 2 ? t.foreground + "04" : t.foreground + "00";
+        out.push(h_flex().h(ROW).w(width).items_center().border_b(1).border_color(t.border + "66").bg(tint)
           .child(div().w(50).flex_none().px(8).text_size(11).text_color(deleted ? DANGER : isNew ? added : selected ? t.accent : t.dim)
             .child(deleted ? "✕" : isNew ? "+" : String(ri + 1)))
           .children(r.columns.map((_, j) => {
             const dirty = !isNew && this.pending.edits[ri] && j in this.pending.edits[ri];
-            return div().w(COL).flex_none().h_full().px(8).flex().items_center().border_l(1).border_color(t.border + "80")
+            return div().w(COL).flex_none().h_full().px(10).flex().items_center().border_l(1).border_color(t.border + "40")
               .overflow_hidden().bg(dirty ? changed + "2e" : t.foreground + "00").child(this.cell(this.shownValue(ri, j), t));
           })));
       }
@@ -766,7 +801,7 @@ export default class Db extends View {
     const editor = this.fields.length ? h_flex().h(ROW + 8).w(width).items_center().bg(t.accent + "14").border_b(1).border_color(t.accent)
       .child(div().w(50).flex_none().px(6).text_size(10).text_color(t.accent).child(this.selRow >= n ? "new" : `row ${this.selRow + 1}`))
       .children(this.fields.map((state, j) => h_flex().w(COL).flex_none().h_full().px(3).gap(2).items_center().border_l(1).border_color(t.border)
-        .child(Input.new(state).flex_1().min_w(0).h(ROW).px(6).items_center().border_1().border_color(t.border).bg(t.background).text_size(12))
+        .child(Input.new(state).flex_1().min_w(0).h(ROW - 4).px(6).items_center().rounded(6).border_1().border_color(t.border).bg(t.background).text_size(12))
         .child(div().id(`null-${j}`).px(3).text_size(9).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
           .on_click((_e, cx) => { state.set_value(""); this.setValue(this.selRow, j, null, cx); }).child("NULL")))) : null;
     // Sideways scrolling is the panel's own: the row list scrolls only down, and a sideways scroll
@@ -776,7 +811,7 @@ export default class Db extends View {
     const track = Math.max(40, this.gridViewW ?? 0), thumb = max > 0 ? Math.max(24, track * (track / width)) : 0;
     return div().id("grid-x").flex_1().min_h(0).relative().overflow_hidden()
       .on_size_change((size, cx) => {
-        const h = Math.max(60, Math.floor(size.height / zoom) - ROW - 6), w = size.width / zoom;
+        const h = Math.max(60, Math.floor(size.height / zoom) - ROW - 4), w = size.width / zoom;
         if (Math.abs(h - this.gridHeight) > 2 || Math.abs(w - (this.gridViewW ?? 0)) > 2) { this.gridHeight = h; this.gridViewW = w; cx.notify(); }
       })
       // A trackpad's sideways swipe, or Shift with the wheel. Up and down stay the list's.
@@ -794,43 +829,66 @@ export default class Db extends View {
           .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.gridDrag = { x: e.position.x, from: x }; cx.notify(); }))));
   }
 
+  // A quiet message in the middle of the results card: running, an error, or what to do next.
+  emptyResult(t, icon, text, hint, color) {
+    return v_flex().flex_1().min_h(0).items_center().justify_center().gap(10).p(24)
+      .child(div().size(36).rounded(10).flex().items_center().justify_center().bg((color ?? t.accent) + "1c")
+        .child(svg(icon).size(16).text_color(color ?? t.accent)))
+      .child(div().max_w(520).text_size(12).text_color(color === DANGER ? DANGER : t.muted).child(text))
+      .when(Boolean(hint), el => el.child(div().text_size(11).text_color(t.dim).child(hint)));
+  }
+
   resultView(t) {
-    if (this.busy) return div().p(14).text_size(12).text_color(t.dim).child("Running…");
-    if (this.error) return div().p(14).text_size(12).text_color(DANGER).child(this.error);
+    const card = el => v_flex().relative().flex_1().min_h(0).rounded(12).border_1().border_color(t.border).bg(t.chrome).overflow_hidden().child(el);
+    if (this.busy) return card(this.emptyResult(t, "mods/omarchy-chrome/spinner.svg", "Running…"));
+    if (this.error) return card(this.emptyResult(t, "mods/omarchy-chrome/x.svg", this.error, null, DANGER));
     const r = this.result;
-    if (!r) return div().p(14).text_size(12).text_color(t.dim).child(this.conn() ? "Write SQL and Run (Cmd+Enter), or click a table." : "Choose or add a connection.");
-    const count = this.pendingCount(), c = this.conn();
-    const tool = (id, label, onClick, color) => div().id(id).h(24).px(8).flex().items_center().text_size(12).cursor_pointer()
-      .text_color(color ?? t.muted).hover(s => s.bg(t.foreground + "12").text_color(color ?? t.foreground)).on_click((_e, cx) => onClick(cx)).child(label);
-    const status = h_flex().h(36).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
-      .child(div().text_size(12).text_color(t.foreground).child(r.columns.length ? `${r.rows.length} ${r.rows.length === 1 ? "row" : "rows"}` : r.note))
-      .child(div().text_size(12).text_color(t.dim).child(`${r.ms} ms`))
-      .when(Boolean(this.editable), el => el.child(div().text_size(11).text_color(t.accent).child(`✎ ${this.editable.target.table}`)))
+    if (!r) return card(this.conn()
+      ? this.emptyResult(t, "mods/omarchy-tabs/icons/db.svg", "Write SQL and run it, or click a table on the left.", "⌘↵ runs the query, or only the selected lines")
+      : this.emptyResult(t, "mods/omarchy-chrome/server.svg", "Choose a connection on the left, or add one with +."));
+    const count = this.pendingCount(), c = this.conn(), rowSel = this.selRow !== null && this.selRow !== undefined;
+    const tool = (id, label, onClick, color, lit) => h_flex().id(id).h(28).px(10).gap(6).items_center().rounded(7).text_size(12).cursor_pointer()
+      .border_1().border_color(lit ? t.accent + "55" : t.foreground + "1a").bg(lit ? t.accent + "14" : t.foreground + "08")
+      .text_color(color ?? (lit ? t.accent : t.muted)).hover(s => s.bg(lit ? t.accent + "24" : t.foreground + "14").text_color(color ?? (lit ? t.accent : t.foreground)))
+      .on_click((_e, cx) => onClick(cx)).child(label);
+    const status = h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().text_size(12).font_semibold().text_color(t.foreground).child(r.columns.length ? `${r.rows.length} ${r.rows.length === 1 ? "row" : "rows"}` : r.note))
+      .child(div().text_size(11).text_color(t.dim).child(`in ${r.ms} ms`))
+      .when(Boolean(this.editable), el => el.child(h_flex().gap(4).text_size(11).text_color(t.dim).child("editing").child(div().text_color(t.accent).child(this.editable.target.table))))
       .when(Boolean(this.readOnly), el => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.readOnly)))
       .when(Boolean(this.applyNote), el => el.child(div().min_w(0).truncate().text_size(11)
-        .text_color(/^(Saved|Copied)/.test(this.applyNote) ? "#49cc90" : DANGER).child(this.applyNote)))
+        .text_color(/^(Saved|Copied)/.test(this.applyNote) ? "#9ece6a" : DANGER).child(this.applyNote)))
       .child(div().flex_1())
       .when(Boolean(this.editable), el => el
-        .when(this.selRow === null || this.selRow === undefined, e => e.child(div().text_size(11).text_color(t.dim).child("Click a row to edit it")))
+        .when(!rowSel, e => e.child(div().text_size(11).text_color(t.dim).child("Click a row to edit it")))
         .child(tool("row-add", "+ Row", cx => this.addRow(cx)))
-        .when(this.selRow !== null && this.selRow !== undefined, e => e.child(tool("row-del", "Delete row", cx => this.deleteRow(cx), DANGER)))
-        .when(count > 0, e => e
-          .child(tool("discard", "Discard", cx => { this.resetPending(); cx.notify(); }))
-          .child(h_flex().id("save-changes").h(26).px(12).items_center().cursor_pointer().bg(c?.production ? DANGER : "#fca130")
-            .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg((c?.production ? DANGER : "#fca130") + "cc"))
-            .on_click((_e, cx) => this.startReview(cx)).child(`Save changes (${count})`))))
-      .when(r.columns.length > 0, el => el.child(tool("copy-json", "Copy JSON", cx => this.exportTo("json", "copy", cx))))
-      .when(r.columns.length > 0, el => el.child(tool("export", this.exporting ? "Export ▴" : "Export ▾", cx => { this.exporting = !this.exporting; cx.notify(); }).on_mouse_down("left", (_e, cx) => cx.stop_propagation())));
-    const exportMenu = v_flex().id("export-menu").absolute().top(36).right(12).w(230).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).py(4).bg(t.chrome).border_1().border_color(t.border)
-      .children(Object.entries(FORMATS).map(([f, label]) => h_flex().id(`x-${f}`).h(28).px(10).gap(6).items_center()
+        .when(rowSel, e => e.child(tool("row-del", "Delete row", cx => this.deleteRow(cx), DANGER))))
+      .when(r.columns.length > 0, el => el
+        .child(tool("copy-json", "Copy JSON", cx => this.exportTo("json", "copy", cx), null, true))
+        .child(tool("export", "Export", cx => { this.exporting = !this.exporting; cx.notify(); })
+          .child(svg("mods/omarchy-chrome/chevron-down.svg").size(10).text_color(t.dim))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())));
+    // Unsaved edits: what they are, and Discard or Save, along the bottom of the card.
+    const pending = count > 0 && !this.review ? h_flex().h(40).flex_none().px(12).gap(8).items_center().border_t(1).border_color(t.border).bg(t.background + "80")
+      .child(div().text_size(11).text_color(t.muted).child(`${count} pending ${count === 1 ? "change" : "changes"} in`))
+      .child(div().text_size(11).font_semibold().text_color(t.foreground).child(this.editable?.target.table ?? "this table"))
+      .child(div().flex_1())
+      .child(tool("discard", "Discard", cx => { this.resetPending(); cx.notify(); }))
+      .child(h_flex().id("save-changes").h(28).px(12).items_center().rounded(7).cursor_pointer().bg(c?.production ? DANGER : "#ff9e64")
+        .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg((c?.production ? DANGER : "#ff9e64") + "cc"))
+        .on_click((_e, cx) => this.startReview(cx)).child(`Save changes (${count})`)) : null;
+    const exportMenu = v_flex().id("export-menu").absolute().top(44).right(10).w(240).p(5).gap(1).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .bg(t.popover).rounded(10).border_1().border_color(t.foreground + "1a").shadow_lg()
+      .children(Object.entries(FORMATS).map(([f, label]) => h_flex().id(`x-${f}`).h(30).pl(10).pr(4).gap(4).items_center().rounded(7).hover(s => s.bg(t.foreground + "0a"))
         .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
-        .child(tool(`x-copy-${f}`, "Copy", cx => this.exportTo(f, "copy", cx)))
-        .child(tool(`x-save-${f}`, "Save", cx => this.exportTo(f, "save", cx)))));
-    return v_flex().relative().flex_1().min_h(0).track_focus(this.gridHandle)
+        .child(tool(`x-copy-${f}`, "Copy", cx => this.exportTo(f, "copy", cx)).h(24))
+        .child(tool(`x-save-${f}`, "Save", cx => this.exportTo(f, "save", cx)).h(24))));
+    return v_flex().relative().flex_1().min_h(0).rounded(12).border_1().border_color(t.border).bg(t.chrome).overflow_hidden().track_focus(this.gridHandle)
       .on_key_down((e, cx) => { if (e.key === "escape" && !this.modal && this.escape(cx)) cx.stop_propagation(); })
       .child(status)
       .when(Boolean(this.review), el => el.child(this.reviewView(t)))
       .when(!this.review && r.columns.length > 0, el => el.child(this.grid(t)))
+      .when(Boolean(pending), el => el.child(pending))
       .when(Boolean(this.exporting), el => el.child(exportMenu));
   }
 
@@ -840,9 +898,9 @@ export default class Db extends View {
     return v_flex().flex_1().min_h(0).p(14).gap(10)
       .child(div().text_size(14).font_semibold().text_color(t.foreground).child(`Review ${rv.statements.length} ${rv.statements.length === 1 ? "change" : "changes"}`))
       .child(div().text_size(12).text_color(t.dim).child("They run in one transaction: if any fails, none stays. First every changed or deleted row is counted; if one is gone or not unique, nothing runs."))
-      .when(Boolean(c?.production), el => el.child(div().p(8).text_size(12).text_color(DANGER).border_1().border_color(DANGER)
+      .when(Boolean(c?.production), el => el.child(div().p(10).rounded(8).text_size(12).text_color(DANGER).bg(DANGER + "14").border_1().border_color(DANGER + "66")
         .child(rv.confirmed ? "PRODUCTION: confirm below, on the left, to run these changes." : "This is a PRODUCTION connection.")))
-      .child(v_flex().id("review-sql").flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6).bg(t.chrome).border_1().border_color(t.border)
+      .child(v_flex().id("review-sql").flex_1().min_h(0).overflow_y_scrollbar().p(10).gap(6).rounded(8).bg(t.background).border_1().border_color(t.border)
         .children(rv.statements.map((sql, i) => div().id(`rs-${i}`).text_size(12).text_color(t.foreground).child(`${sql};`))))
       .child(h_flex().gap(8).justify_end()
         .child(this.button("rv-cancel", "Cancel", t, cx => { this.review = null; cx.notify(); }))
@@ -859,44 +917,48 @@ export default class Db extends View {
       // A click anywhere else closes an open dropdown (the click still does what it does there).
       .on_mouse_down("left", (_e, cx) => { if (this.scriptsOpen || this.exporting || this.connMenuId) { this.scriptsOpen = false; this.exporting = false; this.connMenuId = null; cx.notify(); } })
       .child(this.sidebar(t))
-      .child(this.form ? this.formView(t) : v_flex().id("db-main").relative().flex_1().min_w(0).h_full()
+      .child(this.form ? this.formView(t) : v_flex().id("db-main").relative().flex_1().min_w(0).h_full().p(12).gap(8)
         .on_size_change((size, cx) => { this.mainHeight = size.height / (Number(settings()?.zoom) || 1); cx.notify(); })
         .on_window_mouse_move((e, cx) => this.dragSplit(e, cx))
         .on_window_mouse_up("left", (_e, cx) => this.endSplit(cx))
-        .child(h_flex().h(42).flex_none().px(12).gap(10).items_center().border_b(1).border_color(t.border)
+        .child(h_flex().h(44).flex_none().px(4).gap(12).items_center()
           .when(Boolean(c), el => el
-            .child(connIcon(c, 15))
-            .child(div().text_size(13).font_semibold().text_color(c.production ? DANGER : t.foreground).child(c.name))
-            .child(div().text_size(11).text_color(t.dim).child(`${ENGINES[c.engine].label}${c.ssh ? ` · via ${c.ssh}` : ""}`))
-            .when(Boolean(c.production), e => e.child(div().px(6).text_size(10).text_color(DANGER).border_1().border_color(DANGER).child("PRODUCTION"))))
+            .child(connTile(c, 34))
+            .child(v_flex().min_w(0).gap(2)
+              .child(div().truncate().text_size(15).font_semibold().text_color(c.production ? PROD_TEXT : t.foreground).child(c.name))
+              .child(h_flex().gap(8).min_w(0)
+                .child(div().truncate().text_size(11).text_color(t.dim).child(`${ENGINES[c.engine].label} on ${connWhere(c)}`))
+                .child(div().flex_none().text_size(11).text_color(c.production ? PROD_TEXT : "#9ece6a").child(c.production ? "production, read-only" : "development, editable")))))
           .child(div().flex_1())
           .when(Boolean(c), el => el.child(this.button("edit-conn", "Edit connection", t, cx => this.openForm(c, cx))))
-          .child(h_flex().id("run").h(28).px(14).gap(6).items_center().cursor_pointer().bg(c ? t.accent : t.border)
-            .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg(t.accent + "d0"))
+          .child(h_flex().id("run").h(32).px(14).gap(8).items_center().rounded(8).cursor_pointer().bg(c ? t.accent : t.border)
+            .text_color(t.background).text_size(12).font_semibold().hover(s => s.bg(t.accent + "d9"))
             .on_click((_e, cx) => this.runSql(this.editorSql(), cx))
-            .child(svg("mods/omarchy-http/icons/send.svg").size(11)).child(this.busy ? "Running…" : "Run")))
-        .when(Boolean(c), el => el.child(this.fileBar(t)))
-        .child(div().id("sql-box").relative().h(this.editorFits()).flex_none()
-          // Cmd/Ctrl+Enter and Cmd/Ctrl+S are key bindings (init), so they reach here before the editor would turn the
-          // Enter into a new line over the selection.
-          .key_context("OmarchyDbSql")
-          .on_action("omarchy-db.run", (_e, cx) => this.runSql(this.editorSql(), cx))
-          .on_action("omarchy-db.save", (_e, cx) => this.saveScript(cx))
-          // Fallback when the bindings above are gone: reloading keys.json rebuilds the keymap without them. Only
-          // reached when no binding took the chord, so it never runs twice.
-          .on_key_down((e, cx) => {
-            if (e.keystroke === "cmd-enter") this.runSql(this.editorSql(), cx);
-            else if (e.keystroke === "cmd-s") this.saveScript(cx);
-            else return;
-            cx.stop_propagation();
-          })
-          .child(Editor.new(this.sql).size_full())
-          .when(Boolean(c && this.scriptsOpen), el => el.child(this.scriptsMenu(t))))
-        // Drag this line to give the editor or the results more room.
-        .child(div().id("sql-split").h(7).flex_none().cursor_row_resize().flex().items_center()
-          .bg(this.split ? t.accent + "33" : t.foreground + "00").hover(s => s.bg(t.accent + "22"))
+            .child(svg("mods/omarchy-http/icons/send.svg").size(11)).child(this.busy ? "Running…" : "Run")
+            .child(kbd("⌘↵", t.background))))
+        // The editor card: the script bar over the SQL.
+        .child(v_flex().flex_none().rounded(12).border_1().border_color(t.border).bg(t.chrome)
+          .when(Boolean(c), el => el.child(this.fileBar(t)))
+          .child(div().id("sql-box").relative().h(this.editorFits()).flex_none().px(4).py(6)
+            // Cmd/Ctrl+Enter and Cmd/Ctrl+S are key bindings (init), so they reach here before the editor would turn the
+            // Enter into a new line over the selection.
+            .key_context("OmarchyDbSql")
+            .on_action("omarchy-db.run", (_e, cx) => this.runSql(this.editorSql(), cx))
+            .on_action("omarchy-db.save", (_e, cx) => this.saveScript(cx))
+            // Fallback when the bindings above are gone: reloading keys.json rebuilds the keymap without them. Only
+            // reached when no binding took the chord, so it never runs twice.
+            .on_key_down((e, cx) => {
+              if (e.keystroke === "cmd-enter") this.runSql(this.editorSql(), cx);
+              else if (e.keystroke === "cmd-s") this.saveScript(cx);
+              else return;
+              cx.stop_propagation();
+            })
+            .child(Editor.new(this.sql).size_full())
+            .when(Boolean(c && this.scriptsOpen), el => el.child(this.scriptsMenu(t)))))
+        // Drag this handle to give the editor or the results more room.
+        .child(div().id("sql-split").h(12).flex_none().cursor_row_resize().flex().items_center().justify_center()
           .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.split = { y: e.position.y, h: this.editorFits() }; cx.notify(); })
-          .child(div().h(1).w_full().bg(this.split ? t.accent : t.border)))
+          .child(div().id("sql-split-grip").w(44).h(4).rounded(2).bg(this.split ? t.accent : t.foreground + "26")))
         .child(this.resultView(t)))
       .when(Boolean(this.modal), el => el.child(this.modalView(t)));
   }
