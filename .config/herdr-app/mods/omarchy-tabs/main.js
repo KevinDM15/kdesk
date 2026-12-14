@@ -11,6 +11,7 @@ import { jump } from "./jump.js";
 import { moreItems } from "./more.js";
 import { moreButton } from "./morebutton.js";
 import { initGh, ghButton } from "./ghbutton.js";
+import { SLIDE, THRESHOLD, targetOf, landing, shifts, plan } from "./drag.js";
 
 // The last closed tabs (newest last), kept across restarts for ctrl-alt-shift-t.
 const CLOSED = "omarchy-tabs.closed";
@@ -170,6 +171,37 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
+  // A press turns into a drag once the pointer has moved a few pixels.
+  dragMove(e, cx) {
+    const d = this.drag;
+    if (!d) return;
+    const dx = (e.position.x - d.x0) / (Number(settings()?.zoom) || 1);
+    if (!d.moved && Math.abs(dx) < THRESHOLD) return;
+    if (!d.moved) this.calm = true;   // the dragged tab becomes the strip's last child: no slide for that change
+    d.moved = true;
+    d.dx = dx;
+    cx.notify();
+  }
+
+  // Release: a press that never moved selects its tab; a drag moves it and lets it glide into its slot.
+  dragEnd(cx, shown, widths, space) {
+    const d = this.drag;
+    this.drag = null;
+    this.pressed = null;
+    if (!d) return;
+    if (!d.moved) { run("tab.select", { id: d.id }); return; }
+    const target = targetOf(widths, d.from, d.dx);
+    this.landed = { id: d.id, from: d.from, target };
+    if (target !== d.from) run("tab.move", { id: d.id, index: space.tabs.findIndex(x => x.id === shown[target].id) + 1 });
+    cx.timer.after(target === d.from ? SLIDE.duration + 40 : 700, (cx) => {
+      if (this.landed?.id !== d.id) return;
+      this.landed = null;
+      this.calm = true;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
   render(cx) {
     if (props()?.pane) return renderPaneHeader(this);
     this.track(cx);
@@ -185,6 +217,7 @@ export default class Tabs extends View {
     const stop = (_e, cx) => cx.stop_propagation();
     const f = t.foreground, idle = f + "0a", hov = f + "14", sel = f + "2e";
     const allPanes = panes(), allTerminals = terminals();
+    let draw;   // where each tab is drawn while one is dragged or lands (drag.js); set before the strip is built
     const item = (c, i) => {
       const tabPanes = allPanes.filter(p => p.tab === c.id);
       const lead = tabPanes.find(p => p.program?.agent && p.status === c.status) ?? tabPanes.find(p => p.program?.agent) ?? tabPanes[0];
@@ -219,12 +252,11 @@ export default class Tabs extends View {
         .border_1().border_color(c.active ? t.accent : t.foreground + "00")
         .bg(c.active ? t.background : idle).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(c.active ? t.background : hov))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) runOmarchy("tab.rename", { id: c.id }); })
-        .on_mouse_up("left", () => {
-          const from = this.pressed; this.pressed = null;
-          if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
-          else run("tab.select", { id: c.id });
-        })
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; this.drag = { from: i, id: c.id, x0: e.position.x, dx: 0, moved: false }; if (e.click_count === 2) runOmarchy("tab.rename", { id: c.id }); })
+        // Selecting and moving happen on release (dragEnd). The dragged tab follows the pointer; the others slide.
+        .relative().left(draw.left[i])
+        .when(!draw.calm && !(draw.dragging && i === draw.from), el => el.transition("left", SLIDE))
+        .when(draw.dragging && i === draw.from, el => el.opacity(0.92).shadow_md())
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ frame: "none", mod: "omarchy-menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(icons.length > 0, el => el.child(h_flex().flex_none().gap(6).children(icons.map(p => p.tint ? svg(p.icon).size(14).text_color(t.muted) : image(p.icon).size(14)))))
         .child(div().flex_1().min_w(0).truncate().child(c.zoomed ? `${name} Z` : name))
@@ -256,10 +288,22 @@ export default class Tabs extends View {
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         }).child(svg(icon).size(14)).child(label);
     };
+    // A tab being dragged, or gliding into the slot it was dropped in until the move shows up (drag.js).
+    const widths = shown.map(c => (c.active ? tabA : tabW));
+    if (this.landed && this.landed.target !== this.landed.from && shown[this.landed.target]?.id === this.landed.id) { this.landed = null; this.calm = true; }
+    const d = this.drag?.moved ? this.drag : null;
+    const l = !d && this.landed && this.landed.from < shown.length && this.landed.target < shown.length ? this.landed : null;
+    const from = d ? d.from : l ? l.from : -1;
+    const shift = d ? shifts(widths, from, d.dx, targetOf(widths, from, d.dx)) : l ? shifts(widths, from, landing(widths, from, l.target), l.target) : null;
+    draw = shift ? { ...plan(widths, from, shift), from, dragging: Boolean(d), calm: this.calm }
+      : { order: [...shown.keys()], left: shown.map(() => 0), from: -1, dragging: false, calm: this.calm };
+    this.calm = false;
     return h_flex().id("tab-strip").size_full().min_w(0).gap(4).px(4).py(4).items_center().bg(t.chrome).on_size_change(measure("strip"))
       .on_mouse_up("left", () => { this.pressed = null; })
+      .on_mouse_move((e, cx) => this.dragMove(e, cx))
+      .on_window_mouse_up("left", (_e, cx) => this.dragEnd(cx, shown, widths, space))
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
-      .child(h_flex().id("tab-scroll").max_w((shown.length - 1) * (tabW + 4) + tabA).flex_shrink(1).min_w(0).h_full().items_center().gap(4).overflow_x_scrollbar().children(shown.map(item)))
+      .child(h_flex().id("tab-scroll").max_w((shown.length - 1) * (tabW + 4) + tabA).flex_shrink(1).min_w(0).h_full().items_center().gap(4).overflow_x_scrollbar().children(draw.order.map(i => item(shown[i], i))))
       .child(div().id("tab-new").h_full().w(36).flex_none().flex().items_center().justify_center().rounded(7).bg(idle).text_color(t.dim)
         .hover(s => s.bg(hov).text_color(t.foreground)).on_mouse_down("left", stop)
         .on_click(() => run("tab.new", { space: space?.id })).child("+"))

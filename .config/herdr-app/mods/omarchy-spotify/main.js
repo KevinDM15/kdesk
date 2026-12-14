@@ -117,6 +117,11 @@ export default class Spotify extends View {
         const res = withAccent(text, want, shared(ACCENT) ?? {});
         if (!res) continue;
         if (res.text !== text) {
+          // kdesk's settings.json filter reads this note to tell a cover's accent from one set by hand. It goes
+          // first: Herdr writes shared.json only seconds later, and a check in that gap would see a change.
+          const markPath = `${appHome()}/spotify-accent.json`;
+          const mark = JSON.stringify({ mine: res.state.mine, prev: shared(ACCENT)?.mine ?? null, orig: res.state.orig }) + "\n";
+          await writeTextFile(markPath, mark, await readTextFile(markPath).catch(() => null)).catch(() => {});
           const ok = await writeTextFile(path, res.text, text).then(() => true, () => false);
           if (!ok) { this.accentDirty = true; continue; }
         }

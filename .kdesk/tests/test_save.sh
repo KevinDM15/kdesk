@@ -246,6 +246,28 @@ test_save_keeps_the_own_accent_not_the_cover_one() {
   assert_contains "$(kd status 2>&1)" "settings.json" "an accent set by hand is a change"
 }
 
+# Herdr writes shared.json seconds after the mod writes settings.json, so the mod also notes the accent in
+# spotify-accent.json before each write ({mine, prev, orig}); a song change seen in that gap is still not a change.
+spotify_mark() { # spotify_mark <mine> <prev> [orig]
+  local orig=null
+  [ -n "${3:-}" ] && orig="\"$3\""
+  put .config/herdr-app/spotify-accent.json "{\"mine\":\"$1\",\"prev\":\"$2\",\"orig\":$orig}"
+}
+
+test_status_ignores_a_cover_accent_before_herdr_records_it() {
+  fake_setup
+  kd init >/dev/null
+  settings_with_accent "#222222"
+  spotify_accent "#222222" "#111111"
+  kd save --yes >/dev/null || fail "save"
+  spotify_mark "#333333" "#222222" "#111111"
+  assert_eq "$(kd status 2>&1)" "No changes since the last save." "noted, not yet written"
+  settings_with_accent "#333333"
+  assert_eq "$(kd status 2>&1)" "No changes since the last save." "written, shared.json still on the old cover"
+  settings_with_accent "#444444"
+  assert_contains "$(kd status 2>&1)" "settings.json" "an accent set by hand is still a change"
+}
+
 test_save_without_an_own_accent_saves_none() {
   fake_setup
   kd init >/dev/null

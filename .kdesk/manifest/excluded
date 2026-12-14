@@ -72,3 +72,4 @@ __pycache__
 *.d.ts
 jsconfig.json
 AGENTS.md
+/.config/herdr-app/spotify-accent.json
