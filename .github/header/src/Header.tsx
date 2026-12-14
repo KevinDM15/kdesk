@@ -31,7 +31,7 @@ const Pane = () => {
         <Icon name={nvim ? "nvim" : "shell"} size={15} color={nvim ? "#57A143" : C.muted} />
         <b>{nvim ? "nvim" : "kdesk install"}</b><span style={{ color: C.dim }}>~/code/kdesk</span>
         <div style={{ flex: 1 }} />
-        {!nvim && frame >= T.steps && frame < T.nvim - 8 && <Icon name="spinner" size={14} color={C.cyan} />}
+        {!nvim && frame >= T.steps && frame < T.nvim - 8 && <Icon name="spinner" size={14} color={C.yellow} />}
       </div>
       <div style={{ flex: 1, position: "relative" }}>
         <div style={{ position: "absolute", inset: 0, opacity: 1 - show }}><Installer /></div>

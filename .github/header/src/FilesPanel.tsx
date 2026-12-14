@@ -27,7 +27,7 @@ const iconOf = (r: Row) => r.dir ? `f-${r.name === "tests" ? "folder_test" : "_f
 
 // The name turns from the text colour to its git colour as the marks appear.
 const mix = (to: string, k: number) => {
-  const a = [0xdd, 0xf7, 0xff], b = [1, 3, 5].map(i => parseInt(to.slice(i, i + 2), 16));
+  const a = [0xdc, 0xd7, 0xba], b = [1, 3, 5].map(i => parseInt(to.slice(i, i + 2), 16));
   return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k)).join(",")})`;
 };
 
@@ -37,11 +37,11 @@ export const FilesPanel = () => {
   return (
     <Box style={{ width: FILES_WIDTH, height: "100%", background: C.pane, fontSize: 13 }}>
       <div style={{ height: 40, display: "flex", alignItems: "center", gap: 6, padding: "0 12px", borderBottom: `1px solid ${C.border}` }}>
-        <span style={{ padding: "3px 8px", background: C.raised }}>Tree</span>
+        <span style={{ padding: "3px 8px", borderRadius: 6, background: C.raised }}>Tree</span>
         <span style={{ padding: "3px 8px", color: C.muted }}>Touched</span>
         <div style={{ flex: 1 }} /><span style={{ color: C.dim }}>kdesk</span>
       </div>
-      <div style={{ margin: "8px 10px", height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 8px", border: `1px solid ${C.border}`, color: C.dim }}>
+      <div style={{ margin: "8px 10px", height: 28, display: "flex", alignItems: "center", gap: 8, padding: "0 8px", borderRadius: 8, border: `1px solid ${C.border}`, color: C.dim }}>
         <Icon name="search" size={13} color={C.dim} /><span style={{ flex: 1 }}>Search files…</span>
       </div>
       {ROWS.map(r => {

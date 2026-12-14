@@ -42,7 +42,7 @@ export const Editor = () => {
               <div style={{ width: 12, height: "100%", display: "flex", justifyContent: "center" }}>
                 {kind && <div style={{ width: 3, height: "100%", background: color, opacity: marks }} />}
               </div>
-              <div style={{ width: 34, textAlign: "right", paddingRight: 14, color: i === cursor ? C.gold : C.dim }}>{i + 1}</div>
+              <div style={{ width: 34, textAlign: "right", paddingRight: 14, color: i === cursor ? C.accent : C.dim }}>{i + 1}</div>
               <div style={{ whiteSpace: "pre", color: text.startsWith("#") ? C.dim : C.fg }}>
                 {m ? <>{m[1]}<span style={{ color: C.blue }}>{m[2]}</span>{text.slice(m[0].length)}</> : text}
               </div>
@@ -51,7 +51,7 @@ export const Editor = () => {
         })}
       </div>
       <div style={{ height: 24, display: "flex", alignItems: "center", gap: 14, paddingRight: 12, background: C.raised, fontSize: 13 }}>
-        <span style={{ background: C.gold, color: C.pane, padding: "0 10px", fontWeight: 700, height: "100%", display: "flex", alignItems: "center" }}>NORMAL</span>
+        <span style={{ background: C.accent, padding: "0 10px", fontWeight: 700, height: "100%", color: C.fg, display: "flex", alignItems: "center" }}>NORMAL</span>
         <span>lib/notes.sh</span>
         <div style={{ flex: 1 }} />
         <span style={{ color: C.green, opacity: marks }}>+3</span>

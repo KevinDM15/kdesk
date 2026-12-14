@@ -27,7 +27,7 @@ export const Installer = () => {
         <span style={{ color: C.blue }}>~/code/kdesk</span> <span style={{ color: C.green }}>main</span>
       </div>
       <div>
-        <span style={{ color: C.gold }}>❯ </span>{typed}
+        <span style={{ color: C.accent }}>❯ </span>{typed}
         {frame < T.steps && cursor && <span style={{ background: C.fg }}> </span>}
       </div>
       {frame >= T.steps - 6 && <div style={{ marginTop: 10, color: C.muted }}>== kdesk installer on macOS</div>}

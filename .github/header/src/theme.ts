@@ -1,25 +1,28 @@
-// What this setup looks like, measured on a screenshot of it: Herdr's "hackerman" theme with the gold accent
-// settings.json sets, the omarchy layout's boxes over the synth-scape wallpaper, Caskaydia Mono everywhere.
+// What this setup looks like, measured on a screenshot of it: Herdr's "kanagawa" theme with the blue accent the
+// omarchy mods use, rounded boxes over the kanagawa wallpaper, Caskaydia Mono everywhere.
 // Sizes are the app's logical pixels on a 1470x863 window.
 export const C = {
-  chrome: "#080910",
-  pane: "#0B0C16",
-  raised: "#1b1d2a",
-  border: "#2d3450",
-  fg: "#ddf7ff",
-  muted: "#9aa3bd",
-  dim: "#5f6885",
-  gold: "#e2c85a",
+  chrome: "#17171e",
+  pane: "#1f1f28",
+  raised: "#3e3e44",
+  border: "#54546d",
+  fg: "#dcd7ba",
+  muted: "#a6a69c",
+  dim: "#727169",
+  accent: "#4152fc",
   coral: "#e8734f",
-  green: "#4fe88f",
-  cyan: "#50f7d4",
-  blue: "#829dd4",
+  green: "#76946a",
+  yellow: "#c0a36e",
+  red: "#c34043",
+  blue: "#7e9cd8",
+  cyan: "#7aa89f",
 };
 export const FONT = "Caskaydia Mono";
 export const W = 1470, H = 863;
 export const GAP = 6;                  // between boxes; the wallpaper shows through
 export const TOP = 36;                 // top bar
 export const SIDE = 172;               // left column
+export const R = 10;                   // corner radius of the layout's boxes
 
 // Timeline (frames at 30 fps).
 export const T = {
