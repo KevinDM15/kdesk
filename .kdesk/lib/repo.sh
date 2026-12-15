@@ -12,6 +12,17 @@ repo_git() {
     -c filter.herdr-accent.clean="/bin/bash '$KDESK_LIB/accent-clean.sh'" "$@"
 }
 
+# settings.json goes through the accent filter, but git takes a new file size as a change without running it: a cover
+# accent that adds or drops the colors block would show up. When the filtered content matches what is recorded,
+# record the file again (the same content, its new size), so status sees no change.
+repo_settle_filtered() {
+  local f=".config/herdr-app/settings.json"
+  [ -f "$HOME/$f" ] || return 0
+  repo_git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || return 0
+  repo_git diff --quiet -- "$f" 2>/dev/null && repo_git add -- "$f" 2>/dev/null
+  return 0
+}
+
 repo_exists() { [ -f "$KDESK_GIT_DIR/HEAD" ]; }
 
 repo_require() {

@@ -4,6 +4,7 @@ cmd_status() {
   repo_require
   platform_before_read          # Herdr for Windows' files into the WSL mirror (nothing on macOS and Linux)
   tmp_init || return 1
+  repo_settle_filtered
   repo_git --literal-pathspecs status --porcelain -z --no-renames --untracked-files=all -- \
     "${MANIFEST_TRACKED[@]}" >"$KDESK_TMP/status" || return 1
   while IFS= read -r -d '' entry; do

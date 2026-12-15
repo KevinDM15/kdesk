@@ -268,6 +268,23 @@ test_status_ignores_a_cover_accent_before_herdr_records_it() {
   assert_contains "$(kd status 2>&1)" "settings.json" "an accent set by hand is still a change"
 }
 
+# A cover accent that adds the colors block makes the file bigger: git takes a new size as a change without running
+# the filter, so status must look at the content.
+test_status_ignores_a_cover_accent_that_changes_the_file_size() {
+  fake_setup
+  put .config/herdr-app/settings.json '{
+  "theme": "graphite"
+}'
+  kd init >/dev/null
+  kd save --yes >/dev/null || fail "save"
+  assert_eq "$(kd status 2>&1)" "No changes since the last save." "saved"
+  settings_with_accent "#333333"
+  spotify_mark "#333333" ""
+  assert_eq "$(kd status 2>&1)" "No changes since the last save." "a cover accent with a colors block of its own"
+  settings_with_accent "#444444"
+  assert_contains "$(kd status 2>&1)" "settings.json" "an accent set by hand is still a change"
+}
+
 test_save_without_an_own_accent_saves_none() {
   fake_setup
   kd init >/dev/null
