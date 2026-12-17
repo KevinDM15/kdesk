@@ -2,6 +2,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { fileAppearance, gitStatus, statusColor, diffColors, firstChangedLine } from "./appearance.js";
 import { tokenize, langFor } from "./highlight.js";
 import { initBranches } from "./branches.js";
+import { initComments, loadComments, commentBar, commentable, rowClicked, closeComposer } from "./commentbar.js";
 import { runGit } from "./gitauth.js";
 import GitGraph from "./graph/main.js";
 import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list } from "gpui-base";
@@ -50,6 +51,7 @@ export default class Changes extends View {
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.branchInput = InputState.new({ placeholder: "New branch name" });
     initBranches(this, cx, READ);
+    initComments(this);
     // The file list's height, dragged by the edge above the diff; null fits the files.
     this.listH = shared("omarchy-changes.list") ?? null;
     this.branchInput.on("submit", (_e, cx) => this.createBranch(cx));
@@ -316,7 +318,7 @@ export default class Changes extends View {
     // versions otherwise read the same.
     const sign = kind === "+" ? "+" : kind === "-" ? "−" : "";
     const dc = diffColors(t), tint = kind === "+" ? dc.added : kind === "-" ? dc.removed : null;
-    return h_flex().w_full().when(wrap, (e) => e.min_h(20).items_start()).when(!wrap, (e) => e.h(20)).flex_none().gap(6).when(Boolean(tint), (e) => e.bg(tint + "2a"))
+    const el = h_flex().w_full().when(wrap, (e) => e.min_h(20).items_start()).when(!wrap, (e) => e.h(20)).flex_none().gap(6).when(Boolean(tint), (e) => e.bg(tint + "2a"))
       .child(div().w(2).h_full().flex_none().when(Boolean(tint), (e) => e.bg(tint)))
       .child(div().w(30).flex_none().text_right().text_color(t.dim).child(number === undefined ? "" : String(number)))
       .child(div().w(10).flex_none().font_semibold().text_color(tint ?? t.dim).child(sign))
@@ -328,6 +330,7 @@ export default class Changes extends View {
               return color ? el.text_color(color) : el;
             })))
         : line(div().when(wrap, (e) => e.flex_1().min_w(0))).text_color(tint ?? t.foreground).child(text)));
+    return commentable(this, t, row, el, wrap);
   }
 
   // Sideways scrolling of the unwrapped diff: how far it can go, and moving there.
@@ -375,6 +378,7 @@ export default class Changes extends View {
     // Asked by the Files panel's menu: open this file's diff (once per request).
     const want = shared("omarchy-changes.focus");
     if (want?.path && want.at !== this.focusAt) { this.focusAt = want.at; if (this.open !== want.path) this.pick(want.path, cx); }
+    loadComments(this);
     const t = theme(), dc = diffColors(t), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && !this.loading);
     const wrap = shared("omarchy-changes.wrap") === true, graph = props()?.graph;
@@ -387,7 +391,8 @@ export default class Changes extends View {
       .on_mouse_up("left", (_e, cx) => this.endDrag(cx))
       .on_hover((hovered, cx) => { if (!hovered) this.endDrag(cx); })
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
+        if (e.key === "escape" && this.composing) { closeComposer(this, cx); cx.stop_propagation(); }
+        else if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
       // Graph sits where the graph's back button does, so the two toggle in place.
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
@@ -440,11 +445,12 @@ export default class Changes extends View {
           // The list scrolls both ways itself: it takes its width from its first row, which is as wide
           // as the longest line. A sideways wrapper around it never got the wheel.
           .when(!wrap && this.rows.length > 0, (e) => e.child(v_virtual_list("changes-diff", this.rows.length, 20, (i) => String(i),
-              (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, false))).size_full())
+              (range) => this.rows.slice(range.start, range.end).map((row) => this.diffRow(row, t, false))).on_item_click((key, cx) => rowClicked(this, this.rows[Number(key)], cx)).size_full())
             .child(Scrollbar.vertical("changes-diff").viewport_from_layout().absolute().inset_0())
             .when(this.maxDiffX() > 0, (el) => el.child(this.hBar(t))))
           .when(!this.open && this.files.length > 0, (e) => e.child(div().absolute().top(6).px(12).text_color(t.dim).child("Select a file to view its changes"))))
       )
+      .children([commentBar(this, t)].filter(Boolean))
       .when(Boolean(this.note), (e) => e.child(div().px(10).pb(8).text_size(11).text_color(t.ansi1).child(this.note)))
       .child(h_flex().flex_none().p(10).gap(8)
         .child(div().id("commit-message").flex_1().min_w(0).h(32).px(10).flex().items_center().rounded(6).border_1().border_color(this.typing ? t.accent : t.border).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12).text_color(t.foreground)))
