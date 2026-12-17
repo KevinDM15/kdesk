@@ -1,0 +1,111 @@
+"$schema" = "https://starship.rs/config-schema.json"
+
+# Kanagawa powerline: coloured blocks with the blue accent of the Herdr setup. Each block draws its own separator
+# from the previous one's colour (prev_bg), so a missing block leaves no gap. Needs a Nerd Font.
+add_newline = true
+palette = "kanagawa"
+format = "$os$username$hostname$directory$git_branch$git_state$git_status$nodejs$python$golang$rust$java$dart$docker_context$cmd_duration$time[\ue0b4](fg:prev_bg)$line_break$character"
+
+[palettes.kanagawa]
+accent = "#4152fc"
+blue = "#7e9cd8"
+green = "#98bb6c"
+yellow = "#e6c384"
+violet = "#957fb8"
+orange = "#ffa066"
+red = "#c34043"
+ink = "#1f1f28"
+paper = "#dcd7ba"
+slate = "#363646"
+
+[os]
+disabled = false
+style = "bold fg:paper bg:accent"
+format = "[\ue0b6](fg:accent)[$symbol ]($style)"
+
+[os.symbols]
+Macos = "\uf179"
+Linux = "\uf17c"
+Ubuntu = "\uf31b"
+Windows = "\uf17a"
+
+[username]
+style_user = "bold fg:paper bg:accent"
+style_root = "bold fg:paper bg:red"
+format = "[ $user]($style)"
+
+[hostname]
+ssh_only = true
+style = "bold fg:paper bg:accent"
+format = "[@$hostname ]($style)"
+
+[directory]
+style = "bold fg:ink bg:blue"
+format = "[\ue0b0](fg:prev_bg bg:blue)[ \uf07c $path$read_only ]($style)"
+read_only = " \uf023"
+truncation_length = 3
+truncation_symbol = "…/"
+truncate_to_repo = false
+
+[git_branch]
+symbol = "\ue0a0 "
+style = "bold fg:ink bg:green"
+format = "[\ue0b0](fg:prev_bg bg:green)[ $symbol$branch ]($style)"
+
+[git_state]
+format = "[$state( $progress_current/$progress_total) ](bold fg:red bg:green)"
+
+[git_status]
+style = "bold fg:ink bg:green"
+format = "([$all_status$ahead_behind]($style))"
+conflicted = "=$count "
+ahead = "⇡$count "
+behind = "⇣$count "
+diverged = "⇡$ahead_count⇣$behind_count "
+stashed = "*$count "
+staged = "+$count "
+modified = "!$count "
+renamed = "»$count "
+deleted = "✘$count "
+untracked = "?$count "
+
+[nodejs]
+symbol = "\ue718"
+format = "[\ue0b0](fg:prev_bg bg:yellow)[ $symbol( $version) ](fg:ink bg:yellow)"
+
+[python]
+symbol = "\ue73c"
+format = "[\ue0b0](fg:prev_bg bg:yellow)[ $symbol( $version)( $virtualenv) ](fg:ink bg:yellow)"
+
+[golang]
+symbol = "\ue627"
+format = "[\ue0b0](fg:prev_bg bg:yellow)[ $symbol( $version) ](fg:ink bg:yellow)"
+
+[rust]
+symbol = "\ue7a8"
+format = "[\ue0b0](fg:prev_bg bg:orange)[ $symbol( $version) ](fg:ink bg:orange)"
+
+[java]
+symbol = "\ue738"
+format = "[\ue0b0](fg:prev_bg bg:orange)[ $symbol( $version) ](fg:ink bg:orange)"
+
+[dart]
+symbol = "\ue798"
+format = "[\ue0b0](fg:prev_bg bg:yellow)[ $symbol( $version) ](fg:ink bg:yellow)"
+
+[docker_context]
+symbol = "\uf308"
+format = "[\ue0b0](fg:prev_bg bg:blue)[ $symbol $context ](fg:ink bg:blue)"
+
+[cmd_duration]
+min_time = 2000
+format = "[\ue0b0](fg:prev_bg bg:violet)[ \uf252 $duration ](fg:ink bg:violet)"
+
+[time]
+disabled = false
+time_format = "%R"
+format = "[\ue0b0](fg:prev_bg bg:slate)[ \uf017 $time ](fg:paper bg:slate)"
+
+[character]
+success_symbol = "[╰─❯](bold accent)"
+error_symbol = "[╰─❯](bold red)"

@@ -120,6 +120,7 @@ one that leads elsewhere, or a folder it cannot read.
 - `~/.config/herdr-app`: your own mods, layouts, themes, backgrounds, tools,
   `keys.json`, `settings.json`, `programs.json`
 - `~/.config/nvim`, including `lazy-lock.json`
+- `~/.config/starship.toml` (the shell prompt; kdesk does not install Starship or touch your shell profile for it)
 - `~/.kdesk` (this tooling) and `~/.github/README.md`
 
 ## Notes

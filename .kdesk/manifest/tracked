@@ -10,6 +10,7 @@
 .config/herdr-app/settings.json
 .config/herdr-app/programs.json
 .config/nvim
+.config/starship.toml
 .kdesk
 .github/README.md
 .github/LICENSE
