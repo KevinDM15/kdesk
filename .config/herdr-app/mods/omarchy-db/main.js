@@ -128,7 +128,8 @@ export default class Db extends View {
         this.lastSql = sql;
         await this.detectEditable(c, sql);
       } catch (e) { this.result = null; this.error = String(e?.message ?? e); }
-      this.busy = false; cx.notify();
+      this.busy = false; this.reveal = true; cx.notify();
+      cx.timer.after(16, (cx) => { this.reveal = false; cx.notify(); });
     });
   }
 
@@ -838,9 +839,28 @@ export default class Db extends View {
       .when(Boolean(hint), el => el.child(div().text_size(11).text_color(t.dim).child(hint)));
   }
 
+  // While a query runs: a bar sweeping along the top, rows that pulse where the results will be, a turning spinner.
+  loadingView(t) {
+    const widths = [[120, 180, 90, 150], [100, 140, 120, 170], [130, 160, 80, 140], [90, 190, 110, 120]];
+    const block = (w, h) => div().w(w).h(h).flex_none().rounded(4).bg(t.foreground + "14");
+    return v_flex().size_full().min_h(0)
+      .child(div().absolute().top(0).left(0).w(160).h(2).rounded(1).bg(t.accent)
+        .loop("left", { from: -160, to: 900, period: 2400, easing: "ease-in-out" }))
+      .child(h_flex().h(46).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
+        .child(svg("mods/omarchy-tabs/icons/spinner.svg").size(13).text_color(t.accent).spin(900))
+        .child(div().text_size(12).font_semibold().text_color(t.foreground).child("Running…"))
+        .child(div().text_size(11).text_color(t.dim).child(this.conn()?.name ?? "")))
+      .child(h_flex().h(ROW + 2).flex_none().px(10).gap(20).items_center().bg(t.foreground + "08").border_b(1).border_color(t.border)
+        .children([70, 110, 60, 90].map(w => block(w, 9))))
+      .child(v_flex().flex_1().min_h(0).overflow_hidden()
+        .loop("opacity", { from: 0.35, to: 1, period: 1400 })
+        .children(Array.from({ length: 12 }, (_, i) => h_flex().h(ROW).flex_none().px(10).gap(20).items_center()
+          .border_b(1).border_color(t.border + "55").children(widths[i % widths.length].map(w => block(w * 0.6, 8))))));
+  }
+
   resultView(t) {
     const card = el => v_flex().relative().flex_1().min_h(0).rounded(12).border_1().border_color(t.border).bg(t.chrome).overflow_hidden().child(el);
-    if (this.busy) return card(this.emptyResult(t, "mods/omarchy-chrome/spinner.svg", "Running…"));
+    if (this.busy) return card(this.loadingView(t));
     if (this.error) return card(this.emptyResult(t, "mods/omarchy-chrome/x.svg", this.error, null, DANGER));
     const r = this.result;
     if (!r) return card(this.conn()
@@ -884,6 +904,7 @@ export default class Db extends View {
         .child(tool(`x-copy-${f}`, "Copy", cx => this.exportTo(f, "copy", cx)).h(24))
         .child(tool(`x-save-${f}`, "Save", cx => this.exportTo(f, "save", cx)).h(24))));
     return v_flex().relative().flex_1().min_h(0).rounded(12).border_1().border_color(t.border).bg(t.chrome).overflow_hidden().track_focus(this.gridHandle)
+      .opacity(this.reveal ? 0 : 1).when(!this.reveal, el => el.transition("opacity", { duration: 260, easing: "ease-out" }))
       .on_key_down((e, cx) => { if (e.key === "escape" && !this.modal && this.escape(cx)) cx.stop_propagation(); })
       .child(status)
       .when(Boolean(this.review), el => el.child(this.reviewView(t)))

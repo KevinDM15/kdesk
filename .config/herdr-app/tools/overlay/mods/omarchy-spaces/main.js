@@ -8,7 +8,8 @@ import { ScrollRail } from "./scroll-rail.js";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { arrange } from "./order.js";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { SLIDE, THRESHOLD, targetOf, landing, shifts, plan } from "./drag.js";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, settings } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -285,6 +286,8 @@ export default class Spaces extends View {
   grouped(t, collapsed) {
     const rows = this.ordered();
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
+    const calm = this.calm;   // the order of the rows just changed: no slide for that change
+    if (!collapsed) this.calm = false;
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
@@ -292,7 +295,7 @@ export default class Spaces extends View {
         || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => div().id(`machine-loading-${m ?? "local"}`).h(26).flex_none().px(8).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : rows.map(draw);
+    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : collapsed ? rows.map(draw) : this.dragRows(rows, t, calm);
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
@@ -333,7 +336,7 @@ export default class Spaces extends View {
         .on_click(() => run("space.new", { machine: m ?? "" }))
         .child(svg("mods/omarchy-chrome/plus.svg").size(12)).when(!collapsed, el => el.child("New space there"));
       if (!collapsed && rebuilt) return [head];
-      return [head, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : empty])];
+      return [head, ...(folded ? [] : mine.length ? (collapsed ? mine.map(draw) : this.dragRows(mine, t, calm)) : [loading(m) ? loadingRow(m) : empty])];
     });
   }
 
@@ -391,11 +394,64 @@ export default class Spaces extends View {
       .child(svg("mods/omarchy-chrome/x.svg").size(13));
   }
 
-  row({ w, i, g, tree }, t) {
+  // One machine's rows, in drawing order: the dragged one last (so it paints over the others), each with its offset.
+  dragRows(rows, t, calm) {
+    const ids = rows.map(r => r.w.id), heights = rows.map(rowHeight);
+    const d = this.drag?.moved && ids.includes(this.drag.id) ? this.drag : null;
+    if (d) this.dragGroup = { ids, heights };
+    if (this.landed && ids.includes(this.landed.id) && this.landed.target !== this.landed.from && ids[this.landed.target] === this.landed.id) {
+      this.landed = null;
+      calm = true;
+    }
+    const l = !d && this.landed && ids.includes(this.landed.id) && this.landed.target < ids.length ? this.landed : null;
+    const from = d ? ids.indexOf(d.id) : l ? l.from : -1;
+    if (from < 0 || from >= ids.length) return rows.map(r => this.row(r, t, { top: 0, calm }));
+    const shift = d ? shifts(heights, from, d.dy, targetOf(heights, from, d.dy)) : shifts(heights, from, landing(heights, from, l.target), l.target);
+    const { order, left } = plan(heights, from, shift);
+    return order.map(k => this.row(rows[k], t, { top: left[k], calm, dragging: Boolean(d) && k === from }));
+  }
+
+  // A press turns into a drag once the pointer has moved a few pixels.
+  dragMove(e, cx) {
+    const d = this.drag;
+    if (!d) return;
+    const dy = (e.position.y - d.y0) / (Number(settings()?.zoom) || 1);
+    if (!d.moved && Math.abs(dy) < THRESHOLD) return;
+    if (!d.moved) this.calm = true;   // the dragged row becomes its machine's last: no slide for that change
+    d.moved = true;
+    d.dy = dy;
+    cx.notify();
+  }
+
+  // Release: a press that never moved selects its space; a drag moves it within its machine and lets it glide in.
+  dragEnd(cx) {
+    const d = this.drag, g = this.dragGroup;
+    this.drag = null;
+    this.dragGroup = null;
+    if (!d) return;
+    if (!d.moved || !g) { if (!d.moved) run("space.select", { id: d.id }); cx.notify(); return; }
+    const from = g.ids.indexOf(d.id), target = targetOf(g.heights, from, d.dy);
+    this.landed = { id: d.id, from, target };
+    if (target !== from) {
+      const index = spaces().findIndex(s => s.id === g.ids[target]);
+      if (index !== -1) run("space.move", { id: d.id, index: index + 1 });
+    }
+    cx.timer.after(target === from ? SLIDE.duration + 40 : 700, (cx) => {
+      if (this.landed?.id !== d.id) return;
+      this.landed = null;
+      this.calm = true;
+      cx.notify();
+    });
+    cx.notify();
+  }
+
+  row({ w, i, g, tree }, t, pos = { top: 0, calm: false }) {
     const on = w.active;
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     return v_flex()
       .relative()
+      .top(pos.top)
+      .when(!pos.calm && !pos.dragging, el => el.transition("top", SLIDE))
+      .when(pos.dragging, el => el.opacity(0.92).bg(t.chrome).shadow_md())
       .id(`space-${w.id}`)
       .px(8)
       .h(rowHeight({ tree }))
@@ -407,35 +463,8 @@ export default class Spaces extends View {
       .when(on, (el) => el.bg(t.foreground + "2e"))
       .when(!on, (el) => el.hover((s) => s.bg(t.foreground + "14").border_color(t.foreground + "40")))
       .when(on, (el) => el.child(div().absolute().left(-1).top(-1).bottom(-1).w(2).bg(t.accent)))
-      .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
-      .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
-        div().absolute().left(0).right(0).h(2).bg(t.accent)
-          .when(fromIndex < i, line => line.bottom(0))
-          .when(fromIndex > i, line => line.top(0)),
-      ))
-      .on_mouse_down("left", () => {
-        this.pressed = w.id;
-        this.over = w.id;
-      })
-      .on_mouse_move((_e, cx) => {
-        const source = spaces().find(s => s.id === this.pressed);
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
-        if (this.pressed !== null && this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        const from = this.pressed;
-        const over = this.over;
-        this.pressed = null;
-        this.over = null;
-        if (from !== null && over === w.id && from !== w.id) {
-          const index = spaces().findIndex(s => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
-        } else if (from === w.id) run("space.select", { id: w.id });
-        cx.notify();
-      })
+      // Selecting and moving happen on release (dragEnd), wherever the pointer is let go.
+      .on_mouse_down("left", (e) => { this.drag = { id: w.id, y0: e.position.y, dy: 0, moved: false }; })
       .on_mouse_down("right", () => this.menu(w))
       .on_hover((over, cx) => {
         if (over) this.hovered = w.id;
@@ -506,7 +535,9 @@ export default class Spaces extends View {
           .on_click(() => run("space.new")).child(svg("mods/omarchy-chrome/plus.svg").size(14))))
       .child((collapsed
         ? this.rail.render("spaces-rail", this.grouped(t, true), t.chrome)
-        : v_flex().flex_1().min_h(0).px(10).pt(6).pb(10).gap(2).overflow_y_scrollbar().mode("always").children(this.grouped(t, false)))
+        : v_flex().flex_1().min_h(0).px(10).pt(6).pb(10).gap(2).overflow_y_scrollbar().mode("always").children(this.grouped(t, false))
+          .on_mouse_move((e, cx) => this.dragMove(e, cx))
+          .on_window_mouse_up("left", (_e, cx) => this.dragEnd(cx)))
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); }));
   }
 }
