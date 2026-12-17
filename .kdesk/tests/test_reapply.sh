@@ -90,13 +90,15 @@ test_reapply_keeps_later_edits_of_ours() {
 test_reapply_moves_platform_key_sections_into_global() {
   reapply_setup
   # Mod Manager installs add per-platform sections this Herdr rejects, and then no key of the file works.
-  printf '{"global": {"cmd-g": "mine"}, "terminal": {"ctrl-x": "terminal"},\n "macos": {"global": {"cmd-g": "theirs", "cmd-shift-g": "mod.open:side"}},\n "linux": {"global": {"ctrl-alt-g": "x"}}, "windows": {"global": {"alt-g": "y"}}}\n' >"$HOME/$APP/keys.json"
+  printf '{"global": {"cmd-g": "mine"}, "terminal": {"ctrl-x": "terminal"},\n "macos": {"global": {"cmd-g": "theirs", "cmd-shift-g": "mod.open:side"}},\n "linux": {"global": {"cmd-g": "theirs", "ctrl-alt-g": "x"}}, "windows": {"global": {"alt-g": "y"}}}\n' >"$HOME/$APP/keys.json"
   reapply
   python3 - "$HOME/$APP/keys.json" <<'PY' || fail "keys.json not fixed: $(cat "$HOME/$APP/keys.json")"
 import json, sys
 k = json.load(open(sys.argv[1]))
 assert sorted(k) == ["global", "terminal"], k
-assert k["global"] == {"cmd-g": "mine", "cmd-shift-g": "mod.open:side"}, k["global"]
+# Only this platform's section moves in; a key already bound stays.
+added = {"cmd-shift-g": "mod.open:side"} if sys.platform == "darwin" else {"ctrl-alt-g": "x"}
+assert k["global"] == {"cmd-g": "mine", **added}, k["global"]
 assert k["terminal"] == {"ctrl-x": "terminal"}
 PY
   assert_contains "$OUT" "keys.json"
