@@ -109,5 +109,6 @@ platform_herdr_plan() { echo "run the remote script $(manifest_packages script "
 platform_herdr_install() { remote_run_script "$(herdr_script)"; }
 platform_herdr_home() { echo "$HOME/.config/herdr-app"; }
 platform_before_read() { :; }
+platform_after_delete() { :; }
 platform_herdr_cli() { echo herdr-app; }
 platform_mod_path() { echo "$1"; }

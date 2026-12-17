@@ -17,5 +17,6 @@
 .github/THIRD_PARTY_NOTICES.md
 .github/header.gif
 .github/header
+.github/site
 .github/workflows
 .gitleaks.toml

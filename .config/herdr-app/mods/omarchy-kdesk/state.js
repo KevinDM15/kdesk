@@ -10,6 +10,31 @@ echo --
 git --git-dir="$g" rev-list --count '@{u}..HEAD' 2>/dev/null
 if [ -f "$g/kdesk-local-only" ] && [ "$(cat "$g/kdesk-local-only")" = "$(git --git-dir="$g" config --get remote.origin.url)" ]; then echo local; fi`;
 
+// What another computer saved and this one does not have yet; nothing without kdesk or its update command.
+export const CHECK = 'k="$HOME/.kdesk/bin/kdesk"; [ -x "$k" ] || exit 0; "$k" update --check 2>/dev/null';
+export const UPDATE = '"$HOME/.kdesk/bin/kdesk" update --yes';
+
+export function parseUpdates(stdout) {
+  return String(stdout ?? "").split("\n").map(line => /^(modified|new|deleted)\s+(.+?)( \(changed here\))?$/.exec(line))
+    .filter(Boolean).map(([, kind, path, here]) => ({ kind: KIND[kind], path, here: Boolean(here) }));
+}
+
+// The updates after a look; null to keep what was known (offline). Any other refusal (saves on both sides) means
+// there is nothing to offer, so saving is not hidden behind a button that cannot work.
+export function checkedUpdates(r) {
+  if (!r) return null;
+  if (r.code === 0) return parseUpdates(r.stdout);
+  return /could not reach/.test(r.stderr ?? "") ? null : [];
+}
+
+export function updateResult(r) {
+  if (!r) return { ok: false, text: "kdesk did not answer" };
+  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  if (r.code === 0) return { ok: true, text: /^(Updated .*|Already up to date\.)$/m.exec(out)?.[1] ?? "Updated" };
+  const why = out.split("\n").filter(line => /^(error|warning):/.test(line)).slice(-4);
+  return { ok: false, text: why.join("\n") || "The update failed" };
+}
+
 const CHANGE = /^(modified|new|deleted)\s/;
 
 export function parseState(stdout) {
@@ -25,8 +50,10 @@ export function parseState(stdout) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // null: nothing to show (kdesk is not set up here).
-export function view({ ready, changes, ahead, local }) {
+// `updates`: how many files another computer saved. Updating comes before saving, so the two do not drift apart.
+export function view({ ready, changes, ahead, local }, updates = 0) {
   if (!ready) return null;
+  if (updates) return { text: plural(updates, "update", "updates"), tone: "warn", update: true };
   if (changes) return { text: plural(changes, "change", "changes"), tone: "warn", save: true };
   if (local && ahead) return { text: "saved locally", tone: "ok", save: false };
   if (ahead) return { text: `${ahead} not pushed`, tone: "warn", save: true };

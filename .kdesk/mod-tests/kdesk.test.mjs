@@ -131,3 +131,33 @@ test("saved locally only while saves are waiting; a sign-in problem says so", ()
   const r = saveResult({ code: 0, stdout: "Saved: x\nSaved on this computer, not pushed: https://github.com/a/b.git asked for a GitHub sign-in.\n", stderr: "" });
   assert.deepEqual(r, { ok: true, text: "Saved on this computer, not pushed: sign in to GitHub" });
 });
+
+import { parseUpdates, updateResult } from "../../.config/herdr-app/mods/omarchy-kdesk/state.js";
+
+test("what another computer saved is listed, marking files also changed here", () => {
+  const out = "new       a b/c.js\nmodified  .config/herdr-app/keys.json (changed here)\ndeleted   x\n";
+  assert.deepEqual(parseUpdates(out), [{ kind: "A", path: "a b/c.js", here: false },
+    { kind: "M", path: ".config/herdr-app/keys.json", here: true }, { kind: "D", path: "x", here: false }]);
+  assert.deepEqual(parseUpdates("Already up to date.\n"), []);
+});
+
+test("an update comes before saving, so the two computers do not drift apart", () => {
+  assert.deepEqual(view({ ready: true, changes: 2, ahead: 0 }, 3), { text: "3 updates", tone: "warn", update: true });
+  assert.deepEqual(view({ ready: true, changes: 0, ahead: 0 }, 1), { text: "1 update", tone: "warn", update: true });
+  assert.deepEqual(view({ ready: false, changes: 0, ahead: 0 }, 1), null);
+});
+
+test("the result of an update, in one line", () => {
+  assert.deepEqual(updateResult({ code: 0, stdout: "Updated 2 files.\n", stderr: "" }), { ok: true, text: "Updated 2 files." });
+  assert.equal(updateResult({ code: 1, stdout: "", stderr: "error: could not reach origin\n" }).text, "error: could not reach origin");
+  assert.deepEqual(updateResult(null), { ok: false, text: "kdesk did not answer" });
+});
+
+import { checkedUpdates } from "../../.config/herdr-app/mods/omarchy-kdesk/state.js";
+
+test("offline keeps the known updates; a refusal offers nothing", () => {
+  assert.equal(checkedUpdates(null), null);
+  assert.equal(checkedUpdates({ code: 1, stderr: "error: could not reach origin\n" }), null);
+  assert.deepEqual(checkedUpdates({ code: 1, stderr: "error: this computer has saves that are not on origin" }), []);
+  assert.deepEqual(checkedUpdates({ code: 0, stdout: "new       x\n" }), [{ kind: "A", path: "x", here: false }]);
+});

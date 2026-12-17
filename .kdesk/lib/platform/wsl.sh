@@ -110,6 +110,14 @@ wsl_push_to_windows() {
 
 platform_after_restore() { keys_for_linux && wsl_push_to_windows; }
 
+# A file `kdesk update` removed: its copy in Herdr for Windows goes too (backed up), or the next read brings it back.
+platform_after_delete() {
+  local win rel="${1#.config/herdr-app}"
+  [ "$rel" != "$1" ] || return 0
+  win="$(platform_herdr_home)" && [ -f "$win$rel" ] || return 0
+  backup_init && mkdir -p "$(dirname "$KDESK_BACKUP_DIR/windows/$1")" && mv "$win$rel" "$KDESK_BACKUP_DIR/windows/$1"
+}
+
 platform_herdr_installed() {
   local exe
   exe="$(platform_herdr_elsewhere)"

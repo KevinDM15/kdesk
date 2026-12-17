@@ -69,7 +69,12 @@ asks first, and every remote install script is shown with its URL. Without a
 terminal the answer is no, so nothing is installed.
 
 In Herdr, the top bar says when the setup has changes kdesk has not saved (or saves not
-pushed); its **Save** button opens a tab running `kdesk save`.
+pushed); its **Save** button lists the changes and runs `kdesk save`.
+
+When another of your computers has saved something new, the same chip says so (it asks
+every 10 minutes) and its **Update** button applies only what arrived, backing up what it
+replaces. In a terminal that is `kdesk update`. A computer that has not restored this
+version yet needs one `kdesk restore` before it can show it. Not yet on Windows.
 
 ## Daily use
 
@@ -82,6 +87,7 @@ pushed); its **Save** button opens a tab running `kdesk save`.
 | `kdesk check` | what `kdesk save` would refuse (a secret), found now; saves nothing |
 | `kdesk save "message"` | copy notes locally, check for secrets, show the files, commit, offer to push |
 | `kdesk restore` | bring the saves made on your other machines (forward only: saves made only here are kept), then put the files into `$HOME`, backing up what they replace |
+| `kdesk update [--check]` | apply what another computer saved, and only that (`--check` lists it) |
 | `kdesk install` | run the installer |
 | `kdesk help` | usage |
 

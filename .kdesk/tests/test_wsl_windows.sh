@@ -165,3 +165,19 @@ test_wsl_the_font_is_the_one_installed_on_windows() {
   assert_contains "$OUT" "Caskaydia Mono Nerd Font"
   assert_contains "$OUT" "already done: on Windows"
 }
+
+test_wsl_update_removes_the_file_from_herdr_for_windows_too() {
+  local root="$SANDBOX/mnt/c/Users/ana/.config/herdr-app/mods/x"
+  export KDESK_WINDOWS_ROOT="$SANDBOX/mnt"
+  mkdir -p "$root"; echo "old" >"$root/main.js"
+  run bash -c '
+    KDESK_GIT_DIR="$HOME/.kdesk.git"
+    for lib in ui tmp manifest platform repo backup keys; do . "$HOME/.kdesk/lib/$lib.sh"; done
+    . "$HOME/.kdesk/lib/platform/wsl.sh"
+    platform_herdr_home() { echo "$KDESK_WINDOWS_ROOT/c/Users/ana/.config/herdr-app"; }
+    platform_after_delete .config/herdr-app/mods/x/main.js && platform_after_delete .config/nvim/init.lua
+  '
+  assert_eq "$RC" 0 "$OUT"
+  assert_missing "$root/main.js"
+  assert_eq "$(cat "$HOME"/.kdesk-backup/*/windows/.config/herdr-app/mods/x/main.js)" "old"
+}
